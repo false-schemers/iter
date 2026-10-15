@@ -1,0 +1,682 @@
+#!r6rs
+;; R6RS conformance/regression tests for Chez Scheme and Guile.
+;; Chez: CHEZSCHEMELIBDIRS=. chezscheme --script iter-test-r6rs.sps
+;; Guile 3.0: GUILE_LOAD_PATH=. GUILE_AUTO_COMPILE=0 guile --r6rs -s iter-test-r6rs.sps
+(import (rnrs)
+        (rnrs eval)
+        (iter))
+
+(define iter-environment (environment '(rnrs) '(iter)))
+
+(define tests-run 0)
+(define tests-failed 0)
+
+(define (record-test label expected actual)
+  (set! tests-run (+ tests-run 1))
+  (if (equal? expected actual)
+      (write-char #\.)
+      (begin
+        (set! tests-failed (+ tests-failed 1))
+        (newline)
+        (display "FAIL: ") (write label)
+        (display "\n  expected: ") (write expected)
+        (display "\n  actual:   ") (write actual)
+        (newline))))
+
+(define-syntax test
+  (syntax-rules ()
+    ((_ expected expression)
+     (record-test 'expression expected expression))
+    ((_ label expected expression)
+     (record-test label expected expression))))
+
+;; The imported base syntax names are re-exported by (iter).
+(test #t (cond (#t #t) (else #f)))
+(test 'when-form (when #t 'when-form))
+(test 'unless-form (unless #f 'unless-form))
+
+;; The two main forms: lockstep passes versus nested traversal.
+(test '((a 1) (b 2))
+  (iter (for x in-list '(a b c))
+        (for y in-list '(1 2))
+        (collect (list x y))))
+(test '((a 1) (a 2) (b 1) (b 2))
+  (iter* (for x in-list '(a b))
+         (for y in-list '(1 2))
+         (collect (list x y))))
+
+;; iter* sequencing and local bindings: begin effects run in order, and let
+;; bindings scope over all following clauses.
+(test '((1 2 3) (1 10 2 20 3 30))
+  (let ((events '()))
+    (let ((items
+           (iter* (for x in-list '(1 2 3))
+                  (begin
+                    (set! events (append events (list x)))
+                    (set! events (append events (list (* x 10)))))
+                  (collect x))))
+      (list items events))))
+(test '((1 2 1 3 4) (2 4 3 5 6))
+  (iter* (for x in-list '(1 2))
+         (let doubled (* x 2))
+         (let (low (- doubled 1)))
+         (let (near (+ doubled 1)) (far (+ doubled 2)))
+         (collect (list x doubled low near far))))
+(test '(((1 0) (1 1) (2 0) (2 1)) 2)
+  (let ((evaluations 0))
+    (let ((items
+           (iter* (for x in-list '(1 2))
+                  (let row
+                    (begin
+                      (set! evaluations (+ evaluations 1))
+                      x))
+                  (for y in-list '(0 1))
+                  (collect (list row y)))))
+      (list items evaluations))))
+
+(test 2 (iter (for i up-from 0 3) (begin i)))
+(test 'finished
+  (iter (for i up-from 0 5)
+    (begin 'finished)))
+
+;; The exported for syntax is both a clause and a standalone iteration form.
+(test '(a b c)
+  (let ((seen '()))
+    (for ((x in-list '(a b c)))
+      (set! seen (cons x seen)))
+    (reverse seen)))
+(test '(a b c)
+  (for (x in-list '(a b c))
+       (collect x)))
+(test 3
+  (for next ((x in-list '(1 2 3)))
+    (if (< x 3) (next) x)))
+
+;; define-iter-driver-clause defines a driver; define-named-control-clause remains
+;; available. The optional else => handler gives a clause a standalone form.
+;; The custom clause delegates to in-unfold.
+(define-syntax standalone-each-item
+  (syntax-rules ()
+    ((_ source) source)))
+(define-iter-driver-clause each-item ()
+  ((each-item (item) source)
+   (in-unfold (item)
+     (lambda (rest) (not (pair? rest)))
+     car
+     cdr
+     source))
+  (else => standalone-each-item))
+(define-named-control-clause each-item-again ()
+  ((each-item-again (item) source)
+   (in-list (item) source)))
+(define-iter-driver-clause in-stepper ()
+  ((in-stepper (n) start limit step)
+   (in-unfold (n)
+     (lambda (state) (>= state limit))
+     (lambda (state) state)
+     (lambda (state) (+ state step))
+     start)))
+(test '(x y)
+  (iter (each-item (x) '(x y)) (collect x)))
+(test '(x y) (each-item '(x y)))
+(test '(4 5)
+  (iter (each-item-again (x) '(4 5)) (collect x)))
+(test '(1 3 5 7)
+  (iter (for n in-stepper 1 8 2) (collect n)))
+
+;; define-iter-driver-clause: the 'for' spelling is recognized in rule patterns, and
+;; templates may use it. Both spellings must work.
+(define-iter-driver-clause in-stepper-for ()
+  ((for n in-stepper-for start limit step)
+   (in-stepper (n) start limit step)))
+(test '(1 3 5 7)
+  (iter (for n in-stepper-for 1 8 2) (collect n)))
+(test '(1 3 5 7)
+  (iter (in-stepper-for (n) 1 8 2) (collect n)))
+(define-iter-driver-clause in-doubled ()
+  ((for n in-doubled source)
+   (for n in-list (append source source))))
+(test '(1 2 1 2)
+  (iter (for d in-doubled '(1 2)) (collect d)))
+; the 'for' spelling with a variable list, bound by a mapped unfolding
+(define-iter-driver-clause in-cells ()
+  ((for (head rest) in-cells source)
+   (in-unfold (head rest)
+     (lambda (r) (not (pair? r))) car cdr source)))
+(test '(a b)
+  (iter (for (h r) in-cells '(a b)) (collect h)))
+(test '((a b) (b))
+  (iter (for (h r) in-cells '(a b)) (collect r)))
+; define-iter-control-clause: a control binds nothing and only restricts the iteration
+(define-iter-control-clause below ()
+  ((below e) (while (< e 3))))
+(test '(1 2)
+  (iter (for x in-list '(1 2 3 4)) (below x) (collect x)))
+(test '(a b c)
+  (iter (for item in-unfold
+             (lambda (rest) (not (pair? rest)))
+             car cdr
+             '(a b c))
+        (collect item)))
+(test '(0 1 2 3 4)
+  (iter (for n in-unfold
+             (lambda (n) (>= n 5))
+             (lambda (n) n)
+             (lambda (n) (+ n 1))
+             0)
+        (collect n)))
+(test '((0 0) (1 1) (2 2))
+  (iter (for (item seed) in-unfold
+             (lambda (seed) (>= seed 3))
+             (lambda (seed) seed)
+             (lambda (seed) (+ seed 1))
+             0)
+        (collect (list item seed))))
+(test '((0 1 2) 4)
+  (let ((initializations 0))
+    (let ((items
+           (iter (for n in-unfold
+                      (begin
+                        (set! initializations (+ initializations 1))
+                        (lambda (n) (>= n 3)))
+                      (begin
+                        (set! initializations (+ initializations 1))
+                        (lambda (n) n))
+                      (begin
+                        (set! initializations (+ initializations 1))
+                        (lambda (n) (+ n 1)))
+                      (begin
+                        (set! initializations (+ initializations 1))
+                        0))
+                 (collect n))))
+      (list items initializations))))
+
+;; unfolding is also an exported clause-authoring primitive, in state and map forms.
+(test '(0 1 2 3)
+  (iter (unfolding (n)
+          (values 0
+                  (lambda (n) (>= n 4))
+                  (lambda (n) (+ n 1))))
+        (collect n)))
+(test '((10 0) (20 1) (30 2))
+  (iter (unfolding (item seed)
+          (values 0
+                  (lambda (seed) (>= seed 3))
+                  (lambda (seed) (* 10 (+ seed 1)))
+                  (lambda (seed) (+ seed 1))))
+        (collect (list item seed))))
+
+;; Clause-authoring primitives are classified by their public entry primitive.
+;; unfolding/enumerating are drivers; collecting/folding are collectors.
+(test 2
+  (iter (unfolding (n)
+          (values 0
+                  (lambda (n) (>= n 3))
+                  (lambda (n) (+ n 1))))
+    (begin n)))
+(test '(0 1 2 3)
+  (iter (enumerating () (values)
+                     n 0 (>= n 4)
+                     item n
+                     n (+ n 1))
+        (collect item)))
+(test 6
+  (iter (for x in-list '(1 2 3))
+        (collecting total 0 (+ total x) total)))
+(test 6
+  (iter (for x in-list '(1 2 3))
+        (folding total 0 total (+ total x))))
+(test 2 (iter (for i up-from 0 3) (begin i)))
+(test 'completed
+  (iter (for i up-from 0)
+        (until (>= i 3))
+    (begin 'completed)))
+(test 0
+  (iter (for x in-list '())
+        (folding total 0 total (+ total x))))
+(test '(0 1 2 3)
+  (iter (enumerating () (values)
+                     state 0 #f
+                     n state
+                     state (+ state 1))
+        (until (>= n 4))
+        (collect n)))
+(test '(0 1 2 3)
+  (iter (enumerating () (values)
+                     state 0 (>= state 4)
+                     n state
+                     state (+ state 1))
+        (collect n)))
+(test '((0 0) (1 0) (2 1) (3 3))
+  (iter (enumerating () (values)
+                     (index total) (values 0 0)
+                     (>= index 4)
+                     (i sum) (values index total)
+                     (index total) (values (+ index 1) (+ total index)))
+        (collect (list i sum))))
+(test '((1 0) (1 1) (2 0) (2 1))
+  (iter* (for x in-list '(1 2))
+         (for y in-iota 2)
+         (collect (list x y))))
+
+;; Enumerators.
+(test '(a b c)
+  (iter (for x (in-list '(a b c))) (collect x)))
+(test '((a 1) (b 2))
+  (iter (for row in-lists '((a b c) (1 2))) (collect row)))
+(test '((b 1) (c 2))
+  (iter (for (value index) in-vector '#(a b c) 1 3)
+        (collect (list value index))))
+(test '((d 3) (c 2) (b 1))
+  (iter (for (value index) in-vector-reverse '#(a b c d) 1 4)
+        (collect (list value index))))
+(test '(#\c #\h #\e)
+  (iter (for ch in-string "scheme" 1 4) (collect ch)))
+(test '(#\e #\h #\c)
+  (iter (for ch in-string-reverse "scheme" 1 4) (collect ch)))
+(test '(one 2)
+  (let ((port (open-input-string "one 2")))
+    (let ((result (iter (for datum in-port port) (collect datum))))
+      (close-input-port port)
+      result)))
+
+(define test-input-file "iter-test-input.tmp")
+(when (file-exists? test-input-file) (delete-file test-input-file))
+(call-with-output-file test-input-file
+  (lambda (port)
+    (write 'alpha port) (newline port)
+    (write 'beta port) (newline port)))
+(test '(alpha beta)
+  (iter (for datum in-file test-input-file) (collect datum)))
+(delete-file test-input-file)
+
+(define (make-list-generator items)
+  (let ((remaining items)
+        (eof-port (open-input-string "")))
+    (let ((eof (read eof-port)))
+      (close-input-port eof-port)
+      (lambda ()
+        (if (null? remaining)
+            eof
+            (let ((value (car remaining)))
+              (set! remaining (cdr remaining))
+              value))))))
+(test '(red green blue)
+  (iter (for value in-generator (make-list-generator '(red green blue)))
+        (collect value)))
+(test '()
+  (iter (for value in-generator (make-list-generator '()))
+        (collect value)))
+
+(test '(1 2 3 4)
+  (iter (for n in-progression 1 + 1 (lambda (x) (< x 5)))
+        (collect n)))
+(test '(1 2 3 4)
+  (iter (for n in-progression 1 + 1 < 5)
+        (collect n)))
+(test '(2 4 6)
+  (iter (for n in-iota 3 2 2) (collect n)))
+(test '(0 3 6)
+  (iter (for n in-range 0 10 3) (collect n)))
+(test '(2 4 6)
+  (iter (for n up-from 2 8 2) (collect n)))
+(test '(7 6 5)
+  (iter (for n down-from 8 5 1) (collect n)))
+
+;; Shared control forms, including early return through finish-if.
+(test '(0 1 2)
+  (iter (for i up-from 0) (while (< i 3)) (collect i)))
+(test '(0 1 2)
+  (iter (for i up-from 0) (until (>= i 3)) (collect i)))
+(test '(1 3)
+  (iter (for i in-iota 5) (when (odd? i)) (collect i)))
+(test '(1 3)
+  (iter (for i in-iota 5) (unless (even? i)) (collect i)))
+(test 'early
+  (iter (for i in-iota 5)
+        (finish-if (= i 3) 'early)
+        (collect i)))
+(test '(found green)
+  (iter (for item in-list '(#f green later))
+        (finish-if item (list 'found item))
+        (collect item)))
+(test 'early-star
+  (iter* (for i in-list '(1 2 3))
+         (finish-if (= i 2) 'early-star)
+         (collect i)))
+(test '(found green)
+  (iter* (for item in-list '(#f green later))
+         (finish-if item (list 'found item))
+         (collect item)))
+
+;; The iter*-only parallel group zips its members at their nesting level.
+(test '((0 5) (1 6) (2 7))
+  (iter* (iter (for i up-from 0 3)
+                      (for j up-from 5 8))
+         (collect (list i j))))
+(test '((a 1) (b 2))
+  (iter* (iter (for x in-list '(a b c))
+                      (for y in-list '(1 2)))
+         (collect (list x y))))
+;; A control after the group filters each pass of the group before entering
+;; its nested clauses; the next pass is processed afterward.
+(test '((1 6 0) (1 6 1) (3 8 0) (3 8 1))
+  (iter* (iter (for i up-from 0 4)
+                      (for j up-from 5 9))
+         (when (odd? i))
+         (for k up-from 0 2)
+         (collect (list i j k))))
+
+;; Termination is local to the current iter* driver. Stopping an inner driver
+;; resumes its enclosing driver; the binding that triggers termination is not
+;; passed to the remaining clauses.
+(test '((a 0) (a 1) (b 0) (b 1))
+  (iter* (for a in-list '(a b))
+         (for j in-list '(0 1 2 3))
+         (while (< j 2))
+         (collect (list a j))))
+(test '((a 0) (a 1) (b 0) (b 1))
+  (iter* (for a in-list '(a b))
+         (for j in-list '(0 1 2 3))
+         (until (= j 2))
+         (collect (list a j))))
+;; A root-level termination has no enclosing driver to resume.
+(test '(0 1)
+  (iter* (for j in-list '(0 1 2 3))
+         (while (< j 2))
+         (collect j)))
+;; A control before a later nested driver still exits the driver whose remaining
+;; clauses contain it, then resumes that driver's parent.
+(test '((a 0 u) (a 0 v) (b 0 u) (b 0 v))
+  (iter* (for a in-list '(a b))
+         (for j in-list '(0 1 2))
+         (until (= j 1))
+         (for label in-list '(u v))
+         (collect (list a j label))))
+;; A control after a parallel group terminates just the group, allowing the
+;; enclosing list driver to continue with its next value.
+(test '((x 0 5) (x 1 6) (y 0 5) (y 1 6))
+  (iter* (for a in-list '(x y))
+         (iter (for i up-from 0 4)
+                      (for j up-from 5 9))
+         (while (< i 2))
+         (collect (list a i j))))
+(test 'early-parallel
+  (iter* (iter (for i up-from 0 4)
+                      (for j up-from 5 9))
+         (finish-if (= i 2) 'early-parallel)
+         (collect (list i j))))
+(test '((x 0 5) (x 1 6) (y 0 5) (y 1 6))
+  (iter* (for a in-list '(x y))
+         (iter (for i up-from 0 2)
+                      (for j up-from 5 7))
+         (collect (list a i j))))
+
+;; Local exits preserve state through three levels, including empty prefixes.
+(test '((a 1 0) (a 2 0) (a 2 1) (b 1 0) (b 2 0) (b 2 1))
+  (iter* (for a in-list '(a b))
+         (for n in-list '(0 1 2))
+         (for j up-from 0)
+         (until (>= j n))
+         (collect (list a n j))))
+(test '()
+  (iter* (for a in-list '(a b))
+         (for j up-from 0)
+         (while #f)
+         (collect (list a j))))
+(test '(0 1)
+  (iter* (for j up-from 0)
+         (until (= j 2))
+         (collect j)))
+;; Filters, effects and flattened bindings do not introduce a driver level.
+(test '(((a 1) (b 1)) (0 1 2 0 1 2))
+  (let ((seen '()))
+    (let ((result
+           (iter* (for a in-list '(a b))
+                  (for j in-list '(0 1 2 3))
+                  (begin (set! seen (cons j seen)))
+                  (let limit 2)
+                  (while (< j limit))
+                  (when (odd? j))
+                  (collect (list a j)))))
+      (list result (reverse seen)))))
+(test '((a 1) (a 3) (b 1) (b 3))
+  (iter* (for a in-list '(a b))
+         (for j in-list '(0 1 2 3))
+         (when (odd? j))
+         (until (= j 2))
+         (collect (list a j))))
+(test 'nested-return
+  (iter* (for a in-list '(a b))
+         (for j up-from 0)
+         (finish-if (= j 1) 'nested-return)
+         (collect (list a j))))
+(test '((a 0 5) (b 0 5))
+  (iter* (for a in-list '(a b))
+         (iter (for j up-from 0) (for k up-from 5))
+         (until (= j 1))
+         (collect (list a j k))))
+;; Collector finalization happens once, not at local exits.
+(test '(3 1)
+  (let ((finalizations 0))
+    (let ((result
+           (iter* (for n in-list '(1 2))
+                  (for j up-from 0)
+                  (until (>= j n))
+                  (collecting total 0
+                    (+ total 1)
+                    (begin (set! finalizations (+ finalizations 1)) total)))))
+      (list result finalizations))))
+
+;; finish-if ends the whole form with its normal result, not just a driver.
+(test '(0 1 2)
+  (iter (for i up-from 0) (finish-if (= i 3)) (collect i)))
+(test 2
+  (iter (for i up-from 0) (finish-if (= i 3)) (begin i)))
+(test '((x 0) (x 1))
+  (iter* (for a in-list '(x y))
+         (for i up-from 0)
+         (finish-if (= i 2))
+         (collect (list a i))))
+(test '((x 0 5) (x 1 6))
+  (iter* (for a in-list '(x y))
+         (iter (for i up-from 0) (for j up-from 5))
+         (finish-if (= i 2))
+         (collect (list a i j))))
+(test '()
+  (iter* (for i up-from 0) (finish-if #t) (collect i)))
+(test '(0 1 2)
+  (iter* (for i in-iota 3) (finish-if #f) (collect i)))
+;; Local exits must not replace the global finish expression.
+(test '((x 0 0) (x 1 0))
+  (iter* (for a in-list '(x y))
+         (for i up-from 0)
+         (finish-if (= i 2))
+         (for j up-from 0)
+         (until (= j 1))
+         (collect (list a i j))))
+;; Test once per reached candidate; finalization once; no later forms on success.
+(test '(2 3 2 1)
+  (let ((tests 0) (later-forms 0) (finals 0))
+    (let ((result
+           (iter* (for a in-list '(x y))
+                  (for i up-from 0)
+                  (let stop? (= i 2))
+                  (finish-if (begin (set! tests (+ tests 1)) stop?))
+                  (begin (set! later-forms (+ later-forms 1)))
+                  (collecting n 0 (+ n 1)
+                    (begin (set! finals (+ finals 1)) n)))))
+      (list result tests later-forms finals))))
+(test '((x 1) (x 3) (y 1) (y 3))
+  (iter* (for a in-list '(x y))
+         (for i in-iota 4)
+         (when (odd? i))
+         (finish-if (= i 2))
+         (collect (list a i))))
+
+;; begin collector: a trailing begin is shorthand for collect-last with an eof
+;; default, so it returns the last value, or the eof object if nothing arrives.
+(test 4 (iter (for i up-from 0 5) (begin i)))
+(test (eof-object) (iter (for x in-list '()) (begin x)))
+(test '(2 (1 2))
+  (let ((seen '()))
+    (let ((result (iter (for i in-list '(1 2)) (begin (set! seen (cons i seen)) i))))
+      (list result (reverse seen)))))
+(test 1 (iter (for i up-from 0) (while (< i 2)) (begin i)))
+(test 3 (iter (for i in-iota 4) (when (odd? i)) (begin i)))
+(test 'early (iter (for i in-iota 5) (finish-if (= i 3) 'early) (begin i)))
+(test '(x 3) (iter (for i up-from 0) (finish-if (> i 2) (list 'x i)) (collect i)))
+(test '(a 1) (iter* (for a in-list '(a b)) (for j up-from 0) (finish-if (= j 1) (list a j)) (collect (list a j))))
+(test 1 (iter* (for a in-list '(x y)) (for j in-list '(0 1)) (begin j)))
+(test (eof-object) (iter* (for a in-list '()) (for j up-from 0) (begin j)))
+(test 6 (iter* (for j in-list '(1 2)) (begin (* j 3))))
+;; A begin control is an effect clause in iter and iter*; the trailing collect is the result.
+(test '(1 2) (iter* (for j in-list '(1 2)) (begin (* j 3)) (collect j)))
+; A begin control in iter runs in clause order: effects happen before later controls.
+(test '(1 3) (let ((log '())) (iter (for i in-list '(1 2 3)) (begin (set! log (cons i log))) (when (odd? i)) (collect i))))
+(test '(1 2 3) (let ((log '())) (iter (for i in-list '(1 2 3)) (begin (set! log (cons i log))) (collect i)) (reverse log)))
+(test '(1 3) (let ((log '())) (iter (for i in-list '(1 2 3)) (when (odd? i)) (begin (set! log (cons i log))) (collect i)) (reverse log)))
+(test '(1 2) (iter (for i in-list '(1 2)) (begin) (collect i)))
+
+;; Syntax errors: an empty or misplaced begin, a let clause in iter,
+;; a collector followed by more clauses, and the removed => result form.
+(define (expansion-error? form)
+  (guard (e (#t #t))
+    (eval form iter-environment)
+    #f))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (begin))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (begin))))
+(test #t (expansion-error? '(iter (begin 1) (for x in-list '(1)) (collect x))))
+(test #f (expansion-error? '(iter (for x in-list '(1)) (begin 1) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collect x) (begin 1))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) => x (display x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (cond (= x 1) x) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (cond (= x 1) x) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (finish-if (= x 1) x y z) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (finish-if) (collect x))))
+(test #f (expansion-error? '(iter (for x in-list '(1)) (begin 1))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (let y 1) (collect x))))
+(test #f (expansion-error? '(iter (for x in-list '(1)) (iter (for y in-list '(1))) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (when #t)) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (when #t) (iter (for y in-list '(1))) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (for y in-list '(1))))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (for y in-list '(1))))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (for y in-list '(1)) (when #t)) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (collect x)) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (collect x)) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (let y 1)) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (let y 1)) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (begin 1)) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (begin 1)) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (iter (finish-if #t)) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (iter (finish-if #t)) (collect x))))
+
+;; An iter clause is a driver: spliced in iter, one nesting-level group in iter*.
+(test '((1 x) (2 y)) (iter (iter (for a in-list '(1 2)) (for b in-list '(x y))) (collect (list a b))))
+(test '((1 x p) (2 y q)) (iter (for a in-list '(1 2)) (iter (for b in-list '(x y)) (for c in-list '(p q))) (collect (list a b c))))
+(test '((1 x p) (2 y q)) (iter (iter (iter (for a in-list '(1 2))) (for b in-list '(x y))) (for c in-list '(p q)) (collect (list a b c))))
+(test '((1 x p) (1 y q) (2 x p) (2 y q)) (iter* (for a in-list '(1 2)) (iter (for b in-list '(x y)) (for c in-list '(p q))) (collect (list a b c))))
+(test '((1 x p) (1 x q) (2 y p) (2 y q)) (iter* (iter (for a in-list '(1 2)) (for b in-list '(x y))) (for c in-list '(p q)) (collect (list a b c))))
+(test '((1 x p) (1 y q) (2 x p) (2 y q)) (iter* (for a in-list '(1 2)) (iter (iter (for b in-list '(x y))) (for c in-list '(p q))) (collect (list a b c))))
+
+;; up-from and unfolding are drivers, so they may be iter members in iter and iter*.
+(test '((1 x) (2 y)) (iter (iter (up-from (a) 1 3)) (for b in-list '(x y)) (collect (list a b))))
+(test '((1 1) (2 2)) (iter (up-from (a) 1 3) (iter (up-from (b) 1 3)) (collect (list a b))))
+(test '(1 2 3) (iter (iter (unfolding (x) (values 1 (lambda (n) (> n 3)) (lambda (n) (+ n 1))))) (collect x)))
+(test '((1 a) (2 b) (3 c)) (iter (iter (unfolding (x) (values 1 (lambda (n) (> n 3)) (lambda (n) (+ n 1))))) (for y in-list '(a b c)) (collect (list x y))))
+(test '((1 1) (1 2) (2 1) (2 2)) (iter* (for a in-list '(1 2)) (iter (unfolding (x) (values 1 (lambda (n) (> n 2)) (lambda (n) (+ n 1))))) (collect (list a x))))
+(test '((1 x) (2 y)) (iter* (iter (for a in-list '(1 2)) (for b in-list '(x y))) (collect (list a b))))
+(test '((1 1) (2 1)) (iter* (for a in-list '(1 2)) (iter (up-from (b) 1 2)) (collect (list a b))))
+(test '((1 1)) (iter (for x in-list '(1 2 3)) (iter (up-from (b) 1 2)) (collect (list x b))))
+
+;; collect-string: display by default, or a (writer element port) procedure.
+(test "123" (iter (for x in-list '(1 2 3)) (collect-string x)))
+(test "" (iter (for x in-list '()) (collect-string x)))
+(test "ab" (iter (for x in-list '("a" "b")) (collect-string x)))
+(test "1;2;3;" (iter (for x in-list '(1 2 3)) (collect-string x (lambda (e p) (write e p) (write-char #\; p)))))
+(test "x=1 x=2 " (iter (for x in-list '(1 2)) (collect-string x (lambda (e p) (display "x=" p) (display e p) (display " " p)))))
+(test "(1 a)(1 b)(2 a)(2 b)" (iter* (for a in-list '(1 2)) (for x in-list '(a b)) (collect-string (list a x))))
+
+;; Collection clauses.
+(test '(1 2 3)
+  (iter (for x in-list '(1 2 3)) (collect x)))
+(test '(3 2 1)
+  (iter (for x in-list '(1 2 3)) (collect-reverse x)))
+(test '(a b c d)
+  (iter (for xs in-list '((a b) (c d))) (collect-append xs)))
+(test '(d c b a)
+  (iter (for xs in-list '((a b) (c d))) (collect-append-reverse xs)))
+(test '#(1 2 3)
+  (iter (for x in-list '(1 2 3)) (collect-vector x)))
+(test 6
+  (iter (for x in-list '(1 2 3)) (collect-sum x)))
+(test 24
+  (iter (for x in-list '(2 3 4)) (collect-product x)))
+(test 1
+  (iter (for x in-list '(3 1 4 2)) (collect-min x)))
+(test 4
+  (iter (for x in-list '(3 1 4 2)) (collect-max x)))
+(test #t
+  (iter (for x in-list '(#f #f #t)) (collect-any? x)))
+(test 'yes
+  (iter (for x in-list '(#f yes later)) (collect-or x)))
+(test #t
+  (iter (for x in-list '(#t 1 'ok)) (collect-every? x)))
+(test #f
+  (iter (for x in-list '(#t yes #f later)) (collect-and x)))
+(test 'first
+  (iter (for x in-list '(first second)) (collect-first x 'empty)))
+(test 'empty
+  (iter (for x in-list '()) (collect-first x 'empty)))
+(test 'last
+  (iter (for x in-list '(first last)) (collect-last x 'empty)))
+(test 'empty
+  (iter (for x in-list '()) (collect-last x 'empty)))
+(test '(3 2 1)
+  (iter (for x in-list '(1 2 3)) (collect-fold cons '() x)))
+
+(define (make-list-accumulator)
+  (let ((items '()))
+    (lambda (value)
+      (if (eof-object? value)
+          (reverse items)
+          (begin
+            (set! items (cons value items))
+            #f)))))
+(test '(a b c)
+  (let ((accumulator (make-list-accumulator)))
+    (iter (for x in-list '(a b c))
+          (collect-accumulator accumulator x))))
+(test '(11 12 21 22)
+  (let ((accumulator (make-list-accumulator)))
+    (iter* (for i in-list '(1 2))
+           (for j in-list '(1 2))
+           (collect-accumulator accumulator (+ (* i 10) j)))))
+
+;; Collector initial values are evaluated once, so they must be variables, constants,
+;; lambdas, or values forms of these. Anything else is rejected at expansion time.
+(test #t (expansion-error? '(iter (for x in-list '(a)) (collect-accumulator (make-list-accumulator) x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collect-fold cons (list) x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collecting total (begin 0) (+ total x) total))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collecting (a b) (values 0 (list)) (values (+ a x) b) (cons a b)))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collecting (a b) (let ((c 0)) (values c c)) (values (+ a x) b) (cons a b)))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (collecting (total) () (+ total x) total))))
+(test #f (expansion-error? '(iter (for x in-list '(1)) (collecting (a b) (values 0 '()) (values (+ a x) (cons x b)) (cons a b)))))
+(test #f (expansion-error? '(iter (for x in-list '(1)) (collect-fold (lambda (e a) (cons e a)) '() x))))
+
+;; A kons expression is evaluated for each candidate, so it can see item and state variables.
+(test 14 (iter (for x in-list '(1 2 3)) (collect-fold (lambda (e a) (+ a (* e x))) 0 x)))
+(test 3 (let ((n 0)) (iter (for x in-list '(1 2 3)) (collect-fold (begin (set! n (+ n 1)) +) 0 x)) n))
+(test '(6 . 3)
+  (iter (for x in-list '(1 2 3))
+        (collecting (a b) (values 0 0) (values (+ a x) (+ b 1)) (cons a b))))
+
+(newline)
+(display tests-run) (display " checks; ")
+(display tests-failed) (display " failures.")
+(newline)
+(if (> tests-failed 0)
+    (error "(iter) tests failed" tests-failed)
+    (display "All (iter) tests passed on this Scheme implementation.\n"))
