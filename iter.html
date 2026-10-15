@@ -498,7 +498,7 @@
   <li>the <code>iter*</code>-specific clause <code>let</code>;</li>
   <li>the primitive clauses <code>enumerating</code>, <code>unfolding</code>,
       <code>collecting</code>, and <code>folding</code>; and</li>
-  <li>the clause definition forms <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code>, and the lower-level form <code>define-named-control-clause</code>.</li>
+  <li>the clause definition forms <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code>.</li>
 </ul>
 
 <p>
@@ -563,10 +563,11 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <h4>The <code>iter*</code> form</h4>
 
-<p class="entry"><code>(<b>iter*</b> </code>⟨<i>clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
+<p class="entry"><code>(<b>iter*</b> </code>⟨<i>binding clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>driver clause&hairsp;</i>⟩<code> </code>⟨<i>clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
 
 <p>
-  Each ⟨<i>clause&hairsp;</i>⟩ is a driver clause (including an <code>iter</code> clause), a control clause (including a begin control), or a <code>let</code> clause. The final clause is a collector clause, and it may be a trailing <code>begin</code> clause. Drivers and controls may be
+  An <code>iter*</code> form has at least one driver clause and one terminal collector clause.
+  Each ⟨<i>clause&hairsp;</i>⟩ is a driver clause (including an <code>iter</code> clause), a control clause (including a begin control), or a <code>let</code> clause. A control clause must follow at least one driver; a <code>let</code> clause may stand in any position except the last. The final clause is a collector clause, and it may be a trailing <code>begin</code> clause. Drivers and controls may be
   interleaved in clause order; each later driver is nested inside the clauses preceding it
   (cf. <code>let*</code> scope). The form ends in exactly one collector clause and returns its result,
   unless a two-argument <code>finish-if</code> clause interferes as described above.
@@ -1094,8 +1095,8 @@ Generator/Accumulator conventions.
 <h3 id="binding-clauses">Binding clauses</h3>
 
 <p>
-  The <code>let</code> clause can be used as an intermediate (non-final) clause in an <code>iter*</code> form.
-  It is not legal in an <code>iter</code> form.
+  The <code>let</code> clause can be used in any position of an <code>iter*</code> form except the
+  last, which is the collector's place. It is not legal in an <code>iter</code> form.
 </p>
 
 
@@ -1108,6 +1109,14 @@ Generator/Accumulator conventions.
   <code>let</code>, a <code>let</code> clause has no body, and the second, flattened form lists
   one or more binding pairs without an enclosing list. It is a
   clause of <code>iter*</code> only; its use as a clause of <code>iter</code> is a syntax error.
+</p>
+
+<p>
+  A <code>let</code> clause that precedes every driver clause binds its names outside the
+  iteration, so they may be used wherever a name from outside the form may be used, including in
+  a collector's initial value. A <code>let</code> clause that follows a driver binds a name anew
+  on each pass of that driver, and such a name may not be used in a collector's initial value,
+  as described under <a href="#scope">Scope</a>.
 </p>
 
 
@@ -1278,7 +1287,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
-  Defines a control clause. It takes the same arguments as <code>define-named-control-clause</code>, which it uses. Each expansion is a control clause, such as <code>when</code>, <code>unless</code>, <code>while</code>, <code>until</code>, <code>finish-if</code>, or <code>begin</code>, or another control clause. Like the built-in controls, it must follow at least one driver.
+  Defines a control clause. Each expansion is a control clause, such as <code>when</code>, <code>unless</code>, <code>while</code>, <code>until</code>, <code>finish-if</code>, or <code>begin</code>, or another control clause. Like the built-in controls, it must follow at least one driver.
 </p>
 
 <pre><code>(define-iter-control-clause only-if ()
@@ -1522,14 +1531,18 @@ This way only the names supplied by the user need to be distinct, which is easie
 <p>
   The sample R7RS library is provided in one file, <code>iter.sld</code>, under the provisional
   library name <code>(iter)</code>; it imports <code>(scheme base)</code>,
-  <code>(scheme file)</code>, and <code>(scheme read)</code>. Its test program,
-  <code>iter-test.scm</code>, imports <code>(iter)</code> and <code>(scheme write)</code>. The library has been tested on Guile in R7RS mode.
+  <code>(scheme file)</code>, <code>(scheme read)</code>, and <code>(scheme write)</code>. Its
+  test program, <code>iter-test-r7rs.scm</code>, imports those four libraries,
+  <code>(scheme eval)</code>, and <code>(iter)</code>. A one-line adapter,
+  <code>iter.scm</code>, includes the library so that Guile's default module loader finds it.
+  The library has been tested on Chibi, Gauche, skint, and Guile in R7RS mode and in its default
+  mode.
 </p>
 
 <p>
   The sample R6RS library is provided in <code>iter.sls</code>, also under the library name
-  <code>(iter)</code>, for Chez Scheme; it imports <code>(rnrs)</code>. Its test program,
-  <code>iter-test-r6rs.sps</code>, imports <code>(rnrs)</code>, <code>(rnrs eval)</code>, and <code>(iter)</code>. The library has been tested on Guile in R6RS mode.
+  <code>(iter)</code>; it imports <code>(rnrs)</code>. Its test program,
+  <code>iter-test-r6rs.sps</code>, imports <code>(rnrs)</code>, <code>(rnrs eval)</code>, and <code>(iter)</code>. The library has been tested on Chez Scheme and on Guile in R6RS mode.
 </p>
 
 <p>

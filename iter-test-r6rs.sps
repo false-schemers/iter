@@ -92,8 +92,8 @@
   (for next ((x in-list '(1 2 3)))
     (if (< x 3) (next) x)))
 
-;; define-iter-driver-clause defines a driver; define-named-control-clause remains
-;; available. The optional else => handler gives a clause a standalone form.
+;; define-iter-driver-clause defines a driver. The optional else => handler
+;; gives a clause a standalone form.
 ;; The custom clause delegates to in-unfold.
 (define-syntax standalone-each-item
   (syntax-rules ()
@@ -106,7 +106,7 @@
      cdr
      source))
   (else => standalone-each-item))
-(define-named-control-clause each-item-again ()
+(define-iter-driver-clause each-item-again ()
   ((each-item-again (item) source)
    (in-list (item) source)))
 (define-iter-driver-clause in-stepper ()
@@ -556,6 +556,52 @@
 (test #t (expansion-error? '(iter (for x in-list '(1)) (finish-if) (collect x))))
 (test #f (expansion-error? '(iter (for x in-list '(1)) (begin 1))))
 (test #t (expansion-error? '(iter (for x in-list '(1)) (let y 1) (collect x))))
+;; An iter* needs at least one driver clause and ends in a collector clause.
+;; A let clause may stand in any other position, including ahead of the first
+;; driver, where it is lifted out of the form: it binds nothing that iterates,
+;; so its names are as external as any others.
+(test #t (expansion-error? '(iter*)))
+(test #t (expansion-error? '(iter* (let y 1) (collect y))))
+(test #f (expansion-error? '(iter* (let y 1) (for x in-list '(1)) (collect y))))
+(test #f (expansion-error? '(iter* (for x in-list '(1)) (let y 1) (collect y))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (let y 1))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (let y 1))))
+;; A clause that is a driver by construction is not a collector, and the
+;; likeliest way to write one in the final position is to forget the collector.
+(test #t (expansion-error? '(iter (for x in-list '(1)))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) (for y in-list '(2)))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (for y in-list '(2)))))
+(test #t (expansion-error? '(iter* (let y 1))))
+(test '((1 1) (2 1))
+  (iter* (let y 1) (for x in-list '(1 2)) (collect (list x y))))
+(test '((1 1 2))
+  (iter* (let (a 1) (b 2)) (for x in-list '(1)) (collect (list x a b))))
+(test '((1 5))
+  (let ((k 5)) (iter* (let y k) (for x in-list '(1)) (collect (list x y)))))
+;; a leading let is evaluated once, before the drivers are entered
+(test 1
+  (let ((k 0))
+    (iter* (let y (begin (set! k (+ k 1)) 1))
+           (for x in-list '(1 2 3)) (collect (list x y)))
+    k))
+;; so a collector's initializer may use a name a leading let bound, which it
+;; may not do with a name bound inside the nest
+(test '(2 1) (iter* (let y '()) (for x in-list '(1 2)) (collect-fold cons y x)))
+(test #t (expansion-error?
+           '(iter* (for x in-list '(1)) (let y '()) (collect-fold cons y x))))
+;; lifted one at a time, so a later leading let sees an earlier one
+(test '((1 1 2))
+  (iter* (let y 1) (let z (+ y 1)) (for x in-list '(1)) (collect (list x y z))))
+;; and in every other position but the last, including after a control
+(test '(20)
+  (iter* (for x in-list '(1 2)) (when (even? x)) (let y (* x 10)) (collect y)))
+(test '((10 0) (10 1) (20 0) (20 1))
+  (iter* (for x in-list '(1 2)) (let y (* x 10)) (for z in-range 0 2) (collect (list y z))))
+(test '(10 20)
+  (iter* (iter (for x in-list '(1 2))) (let y (* x 10)) (collect y)))
+;; an iter group takes driver clauses only
+(test #t (expansion-error? '(iter* (iter (for x in-list '(1)) (let y 1)) (collect x))))
 (test #f (expansion-error? '(iter (for x in-list '(1)) (iter (for y in-list '(1))) (collect x))))
 (test #t (expansion-error? '(iter (for x in-list '(1)) (iter) (collect x))))
 (test #t (expansion-error? '(iter (for x in-list '(1)) (iter (when #t)) (collect x))))

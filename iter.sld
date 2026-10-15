@@ -4,7 +4,6 @@
   (export
     iter iter*
     define-iter-driver-clause define-iter-control-clause define-iter-collector-clause
-    define-named-control-clause
     enumerating unfolding collecting folding
     for while until finish-if
     in-list in-lists in-unfold in-vector in-vector-reverse
@@ -326,9 +325,14 @@
     ; (begin expr ... #f) is never true, so it is a skipping control that never skips.
     ((%iterate name o l t i s e c p phase mode ((begin expr ...) . clauses) . res-body)
      (%iterate name o l t i s e c p phase mode ((skipping (begin expr ... #f)) . clauses) . res-body))
-    ; The let clause belongs to iter* only.
+    ; A let clause is not a driver, so it is not a member of an iter group.
+    ((%iterate name o l t i s e c p phase mode ((let . args) (%group-members R ms) . clauses) . res-body)
+     (%syntax-error "an iter clause accepts only driver clauses"))
+    ; Otherwise the let clause belongs to iter* only.  Every position an iter*
+    ; allows one in is handled by iter* itself or by %iter*-next, so reaching
+    ; here means the form is an iter.
     ((%iterate name o l t i s e c p phase mode ((let . args) . clauses) . res-body)
-     (%syntax-error "let clause is only valid in iter*"))
+     (%syntax-error "let clause is valid only in iter*"))
     ; Delegate to the clause macro, carrying phase and mode through the protocol.
     ((%iterate name o l t i s e c p phase mode ((cname arg ...) . clauses) . res-body)
      (cname %as-ncc (arg ...) %iterate-next phase mode
@@ -376,7 +380,7 @@
 ; 'iter' is a flat (clause block is spliced into the form) version of 'iterate'
 
 (define-syntax iter
-  (syntax-rules (=> begin iter)
+  (syntax-rules (=> begin iter let for enumerating unfolding)
     ; Anonymous strict iteration.
     ((iter (cname . cargs) . more)
      (iter 1 () (cname . cargs) . more))
@@ -389,6 +393,18 @@
     ; An iter clause is a driver, so it cannot be the final collector.
     ((iter 1 (clause ...) (iter . args))
      (%syntax-error "an iter clause is a driver and cannot be the final clause"))
+    ; Nor is a let clause a collector, and iter has no let clause at all.
+    ((iter 1 (clause ...) (let . args))
+     (%syntax-error "let clause is valid only in iter*"))
+    ; A clause that is a driver by construction cannot be the collector either,
+    ; and saying so beats the report from treating it as one -- forgetting the
+    ; collector is the likeliest way to arrive here.
+    ((iter 1 (clause ...) (for . args))
+     (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
+    ((iter 1 (clause ...) (enumerating . args))
+     (%syntax-error "an enumerating clause is a driver and cannot be the final clause; end with a collector clause"))
+    ((iter 1 (clause ...) (unfolding . args))
+     (%syntax-error "an unfolding clause is a driver and cannot be the final clause; end with a collector clause"))
     ; An ordinary iter form is a comprehension; its final clause is the collector.
     ((iter 1 (clause ...) (last-cname . last-cargs))
      (%iterate loop () () () () () () () () 0 0
@@ -1226,8 +1242,23 @@
 ; anding
 
 (define-syntax iter*
-  (syntax-rules (begin iter)
-    ((iter*) (if #f #f))
+  (syntax-rules (begin iter let for enumerating unfolding)
+    ; An iter* needs at least one driver clause and a collector clause, so
+    ; the empty form is a syntax error rather than an unspecified value.
+    ((iter*) (%syntax-error "iter* requires a driver clause and a collector clause"))
+    ; A clause that is a driver by construction cannot be the collector, and
+    ; saying so beats the report from treating it as one -- forgetting the
+    ; collector is the likeliest way to arrive here.  These come before the
+    ; one-clause rule below, which hands a lone clause to iter.
+    ((iter* clause ... (for . args))
+     (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
+    ((iter* clause ... (enumerating . args))
+     (%syntax-error "an enumerating clause is a driver and cannot be the final clause; end with a collector clause"))
+    ((iter* clause ... (unfolding . args))
+     (%syntax-error "an unfolding clause is a driver and cannot be the final clause; end with a collector clause"))
+    ; one let clause and nothing else: no driver and no collector
+    ((iter* (let . args))
+     (%syntax-error "iter* requires a driver clause and a collector clause"))
     ((iter* clause) (iter clause))
     ; A trailing begin is the begin collector, exactly as in iter.
     ((iter* clause0 clause ... (begin))
@@ -1236,6 +1267,20 @@
      (iter* clause0 clause ... (collect-last (begin expr1 expr2 ...) (eof-object))))
     ((iter* clause0 clause ... (iter . args))
      (%syntax-error "an iter clause is a driver and cannot be the final clause"))
+    ; A let clause may appear in any other position of an iter*, but the final
+    ; clause is the collector's place.
+    ((iter* clause0 clause ... (let . args))
+     (%syntax-error "a let clause cannot be the final clause; end with a collector clause"))
+    ; A let clause ahead of the first driver binds nothing that iterates, so it
+    ; is lifted out of the form altogether.  The names it binds are then as
+    ; external as any others -- usable in the collector's initializers, which
+    ; the names bound inside the nest are not -- and nothing below has to know
+    ; about it.  Lifting one at a time nests them, so a later one sees an
+    ; earlier one, which is the clause order iter* promises anyway.
+    ((iter* (let (var init) (var2 init2) ...) clause . clauses)
+     (let ((var init) (var2 init2) ...) (iter* clause . clauses)))
+    ((iter* (let var init) clause . clauses)
+     (let ((var init)) (iter* clause . clauses)))
     ((iter* clause0 clause ... (last-cname . last-cargs)) 
      ; last clause is abbreviated, so we have to add a fresh return variable evar
      (last-cname %as-ncc ((evar) . last-cargs) %iter* #f #f (clause0 clause ...)))))
