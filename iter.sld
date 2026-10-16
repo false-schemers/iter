@@ -1363,13 +1363,14 @@
         ((_ (cname lits (done ...) . more) rule)
          (%driver-clause-rules cname lits (done ... rule) . more))))
 
-    ;; define-iter-collector-clause: a collector whose terminal collecting use gets a fresh
-    ;; (result) binder. It is defined with define-named-control-clause.
+    ;; define-iter-collector-clause: the expansion is any collector clause, and the
+    ;; result binder the surrounding form supplies is inserted in both the pattern and
+    ;; the expansion -- the first argument of a collector clause is its binder, which is
+    ;; the convention the 'for' clause establishes at a use site.
     (define-syntax define-iter-collector-clause
-      (syntax-rules (collecting)
-        ((_ name (lit ...)
-            ((cname arg ...) (collecting vars init update res)) ...)
+      (syntax-rules ()
+        ((_ name (lit ...) ((cname arg ...) (xname . xargs)) ...)
          (define-named-control-clause name (lit ...)
            ((cname (result) arg ...)
-            (collecting (result) vars init update res)) ...))))
+            (xname (result) . xargs)) ...))))
   ))
