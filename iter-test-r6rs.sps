@@ -4,31 +4,103 @@
 ;; Guile 3.0: GUILE_LOAD_PATH=. GUILE_AUTO_COMPILE=0 guile --r6rs -s iter-test-r6rs.sps
 (import (rnrs)
         (rnrs eval)
+        (rnrs programs)
         (iter))
 
 (define iter-environment (environment '(rnrs) '(iter)))
 
-(define tests-run 0)
-(define tests-failed 0)
 
-(define (record-test label expected actual)
-  (set! tests-run (+ tests-run 1))
-  (if (equal? expected actual)
-      (write-char #\.)
-      (begin
-        (set! tests-failed (+ tests-failed 1))
-        (newline)
-        (display "FAIL: ") (write label)
-        (display "\n  expected: ") (write expected)
-        (display "\n  actual:   ") (write actual)
-        (newline))))
+;; R6RS has neither parameter objects nor flonum->string; the framework needs
+;; just enough of both.
+(define (make-parameter value)
+  (lambda args
+    (if (null? args) value (set! value (car args)))))
+
+(define-syntax parameterize
+  (syntax-rules ()
+    ((_ () body ...) (let () body ...))
+    ((_ ((p v)) body ...)
+     (let ((param p) (new v))
+       (let ((old (param)))
+         (dynamic-wind (lambda () (param new))
+                       (lambda () body ...)
+                       (lambda () (param old))))))))
+
+(define (flonum->string x digits)
+  (let* ((scale (expt 10 digits))
+         (n (exact (round (* x scale))))
+         (whole (quotient n scale))
+         (frac (number->string (remainder n scale))))
+    (string-append (number->string whole) "."
+                   (make-string (- digits (string-length frac)) #\0) frac)))
+
+;; The test framework.
+(define *tests-run* 0)
+(define *tests-passed* 0)
+
+(define current-test-comparator (make-parameter equal?))
 
 (define-syntax test
   (syntax-rules ()
-    ((_ expected expression)
-     (record-test 'expression expected expression))
-    ((_ label expected expression)
-     (record-test label expected expression))))
+    ((test name expect expr)
+     (test expect expr))
+    ((test expect expr)
+     (begin
+       (set! *tests-run* (+ *tests-run* 1))
+       (let ((display-str
+              (lambda ()
+                (write *tests-run*)
+                (display ". ")
+                (write 'expr)))
+             (res expr))
+         (display-str)
+         (write-char #\space)
+         (display (make-string 10 #\.))
+         (cond
+          (((current-test-comparator) res expect)
+           (set! *tests-passed* (+ *tests-passed* 1))
+           (display " [PASS]\n"))
+          (else
+           (display " [FAIL]\n")
+           (display "********** expected ") (write expect)
+           (display " but got ") (write res) (newline))))))))
+
+(define-syntax test-assert
+  (syntax-rules ()
+    ((test-assert expr) 
+     (parameterize ((current-test-comparator equal?)) (test #f (not expr))))
+    ((test-assert name expr) 
+     (parameterize ((current-test-comparator equal?)) (test name #f (not expr))))))
+
+(define-syntax test-error
+  (syntax-rules ()
+    ((test-error name expr) 
+     (test-error expr))
+    ((test-error expr) 
+     (guard (condition (else (set! *tests-run* (- *tests-run* 1)) (test 'expr 'expr)))
+       (test '<fail> expr)))))
+
+(define-syntax test-output
+  (syntax-rules ()
+    ((test-output str expr ...) 
+     (let ([p (open-output-string)])
+       (parameterize ([current-output-port p]) expr ...)
+       (test str (get-output-string p))))))
+
+(define (test-begin . name)
+  #f)
+
+(define (test-end . name)
+  (write *tests-passed*)
+  (display " out of ")
+  (write *tests-run*)
+  (display " passed (")
+  (if (> *tests-run* 0) (display (flonum->string (* (/ *tests-passed* *tests-run*) 100.0) 2)))
+  (display "%)")
+  (newline)
+  (exit (- *tests-run* *tests-passed*)))
+
+(test-begin "(iter)")
 
 ;; The imported base syntax names are re-exported by (iter).
 (test #t (cond (#t #t) (else #f)))
@@ -893,10 +965,4 @@
 ;; A clause name is not a procedure either.
 (test #t (expansion-error? '(collect 1)))
 (test #t (expansion-error? '(iter* (for x in-list '(1)) x (collect x))))
-(newline)
-(display tests-run) (display " checks; ")
-(display tests-failed) (display " failures.")
-(newline)
-(if (> tests-failed 0)
-    (error "(iter) tests failed" tests-failed)
-    (display "All (iter) tests passed on this Scheme implementation.\n"))
+(test-end)
