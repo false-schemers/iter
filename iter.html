@@ -103,7 +103,7 @@
   The iteration forms are hygienic and implementable with <code>syntax-rules</code>.
   The design favors a small common vocabulary, predictable variable scope conventions, 
   and side effect free control flow over broader grammars of some existing loop languages.
-  The proposal provides a syntax form for defining new clauses.
+  The proposal provides syntax forms for defining new clauses.
 </p>
 
 <h2 id="rationale">Rationale</h2>
@@ -116,7 +116,7 @@
   language: loops that fall outside its clauses are better written with named <code>let</code>
   or with ordinary recursion, and the comparisons below are about the cases the facility is
   meant for. The examples are newly written or adapted from the cited foof-loop and SRFI 42
-  examples; they are not translations of Shinn's programs.
+  examples; the proposed forms are not translations of programs in there.
 </p>
 
 <h4 id="motivation-styles">Named <code>let</code>, <code>do</code>, and this facility</h4>
@@ -280,8 +280,9 @@
   its own exit expression, so a nested <code>do</code> cannot hand a value outward; it needs a
   flag that every loop tests. In <code>iter*</code>, the two-argument <code>finish-if</code>
   clause ends the whole form and returns its value, wherever it stands in the clause order. The
-  following example finds the first pair from 1 to 5 whose product is 12. If no pair exists, the
-  collector returns <code>#f</code>.
+  following example finds the first pair from 1 to 5 whose product is 12. Its collector is an
+  <code>else</code> clause, which keeps no state and supplies the answer for the case where no
+  pair exists.
 </p>
 <pre><code>(let outer ((i 1))
   (if (&gt; i 5)
@@ -302,7 +303,7 @@
 <pre><code>(iter* (for i (up-from 1 6))
        (for j (up-from 1 6))
        (finish-if (= (* i j) 12) (list i j))
-       (collect-last #f #f))
+       (else #f))
   &rArr; (3 4)</code></pre>
 
 <h4 id="motivation-nested">Nested loops with threaded accumulation</h4>
@@ -355,13 +356,13 @@
                 v i
                 (+ i 1))))
 
-(define-iter-collector-clause sum-of-squares ()
-  ((sum-of-squares value)
+(define-iter-collector-clause sum-the-squares ()
+  ((sum-the-squares value)
    (collecting total 0 (+ total (* value value)) total)))
 
 (iter* (for n (in-below 3))
        (for i (in-below n))
-       (sum-of-squares (* i n)))
+       (sum-the-squares (* i n)))
   &rArr; 4</code></pre>
 
 <h4 id="motivation-irregular">Irregular traversal</h4>
@@ -626,19 +627,18 @@
 <p>
   The Iterate manual provides a <code>finding</code> gathering clause that returns the first
   value satisfying a test [<a href="#ref-2">2</a>]. The same operation can be written with a
-  two-argument <code>finish-if</code> clause and a <code>collect-last</code> clause whose default is the
-  fallback. The collector is reached only by values that fail the test, so its expression is the fallback
-  as well:
+  two-argument <code>finish-if</code> clause and an <code>else</code> collector supplying the
+  fallback:
 </p>
 
 <pre><code>(define (find-first-or items pred fallback)
   (iter (for item (in-list items))
         (finish-if (pred item) item)
-        (collect-last fallback fallback)))
+        (else fallback)))
 
 (find-first-or '(1 3 8 10) even? 'none)  &rArr; 8</code></pre>
 
-<p>If no item satisfies <code>pred</code>, the collector returns <code>fallback</code>. For an empty list, its default supplies <code>fallback</code>.</p>
+<p>If no item satisfies <code>pred</code>, or the list is empty, the form returns <code>fallback</code>.</p>
 
 <h4>Returning with <code>finish-if</code></h4>
 
@@ -664,13 +664,13 @@
   (iter* (for text (in-list strings))
          (let number (string-&gt;number text))
          (finish-if number number)
-         (collect-last fallback fallback)))
+         (else fallback)))
 
 (first-number-or '("north" "17" "23") 'none)  &rArr; 17</code></pre>
 
 <p>
   The <code>finish-if</code> clause returns only for the first successful conversion. If no string parses as a number,
-  the collector returns <code>fallback</code>; for an empty list, its default supplies <code>fallback</code>.
+  the <code>else</code> collector supplies <code>fallback</code>, and so it does for an empty list.
 </p>
 
 <h2 id="specification">Specification</h2>
@@ -720,7 +720,7 @@
       <code>collect-min</code>, <code>collect-max</code>, <code>collect-any?</code>,
       <code>collect-or</code>, <code>collect-every?</code>, <code>collect-and</code>,
       <code>collect-first</code>, <code>collect-last</code>, <code>collect-fold</code>,
-      <code>collect-accumulator</code>, and <code>collect-string</code>;</li>
+      <code>collect-accumulator</code>, <code>collect-string</code>, and <code>else</code>;</li>
   <li>the <code>iter*</code>-specific clause <code>let</code>;</li>
   <li>the primitive clauses <code>enumerating</code> and <code>collecting</code>; and</li>
   <li>the clause definition forms <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code>.</li>
@@ -1119,10 +1119,10 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p><small>
-  Note:&nbsp;&nbsp;The controls <code>when</code>, <code>unless</code>, and <code>begin</code> are the re-exported
-  base bindings used in clause position; <code>while</code>, <code>until</code>, and
-  <code>finish-if</code> are exported by
-  this library.
+  Note:&nbsp;&nbsp;The controls <code>when</code>, <code>unless</code> and <code>begin</code>, and
+  the <code>else</code> collector, are the re-exported base bindings used in clause position;
+  <code>while</code>, <code>until</code>, and <code>finish-if</code> are exported by this
+  library.
 </small></p>
 
 <p class="entry"><code>(<b>when</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
@@ -1329,15 +1329,32 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <p class="entry"><code>(<b>collect-first</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
-  Returns the first value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩. Stops
-  after the first value. The default is access-restricted: it cannot refer to per-item variables.
+  Returns the first value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩, which is
+  evaluated only in that case. Stops after the first value. The default is access-restricted: it
+  cannot refer to per-item variables.
 </p>
 
 <p class="entry"><code>(<b>collect-last</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
-  Returns the last value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩. The default
+  Returns the last value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩, which is
+  evaluated only in that case. The default is access-restricted: it cannot refer to per-item
+  variables.
+</p>
+
+<p class="entry"><code>(<b>else</b> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p>
+  Keeps no state and accumulates nothing: on normal termination the form returns the value of
+  ⟨<i>default&hairsp;</i>⟩. The candidates that reach it are discarded, so the values a form with
+  an <code>else</code> collector returns are the ones its two-argument <code>finish-if</code>
+  clauses return, and ⟨<i>default&hairsp;</i>⟩ is the answer when none of them fires. The default
   is access-restricted: it cannot refer to per-item variables.
 </p>
+
+<pre><code>(iter* (for i (up-from 1 6))
+       (for j (up-from 1 6))
+       (finish-if (= (* i j) 12) (list i j))
+       (else #f))
+  &rArr; (3 4)</code></pre>
 
 <p class="entry"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">collector clause</span></p>
 <p>
@@ -1572,7 +1589,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <pre><code>(define-iter-driver-clause even-numbers-below ()
-  ((even-numbers-below (n) limit)
+  ((for n (even-number-below limit))
    (enumerating
      bound limit
      n 0
@@ -1580,12 +1597,12 @@ This way only the names supplied by the user need to be distinct, which is easie
      () (values)
      (+ n 2))))
 
-(define-iter-collector-clause sum-of-squares ()
-  ((sum-of-squares value)
+(define-iter-collector-clause sum-the-squares ()
+  ((sum-the-squares value)
    (collecting total 0 (+ total (* value value)) total)))
 
-(iter (even-numbers-below (n) 8)
-      (sum-of-squares n))
+(iter (for n (even-number-below 8))
+      (sum-the-squares n))
   &rArr; 56</code></pre>
 
 <p>

@@ -197,6 +197,19 @@
 (test '(1 2) (iter* (for x (in-list '(1 2))) (relay x)))
 (test '(2 4) (iter (for x (in-list '(1 2 3 4))) (when (even? x)) (gather x)))
 (test 3 (iter (for x (in-list '(1 2 3 4))) (while (< x 3)) (total-of x)))
+(define-iter-collector-clause or-else () ((or-else default) (else default)))
+(define-iter-collector-clause last-of () ((last-of value) (begin value)))
+(test 'hit (iter (for x (in-list '(1 2 3))) (finish-if (= x 2) 'hit) (or-else 'none)))
+(test 'none (iter (for x (in-list '(1 2 3))) (finish-if (= x 9) 'hit) (or-else 'none)))
+(test '(1 b)
+  (iter* (for x (in-list '(1 2))) (for y (in-list '(a b)))
+         (finish-if (eq? y 'b) (list x y)) (or-else 'none)))
+(test 'none
+  (iter* (for x (in-list '(1 2))) (for y (in-list '(a b)))
+         (finish-if #f 'hit) (or-else 'none)))
+(test 30 (iter (for x (in-list '(1 2 3))) (last-of (* x 10))))
+(test (eof-object) (iter (for x (in-list '())) (last-of x)))
+(test 8 (iter* (for x (in-list '(1 2))) (for y (in-list '(3 4))) (last-of (* x y))))
 ; define-iter-control-clause: a control binds nothing and only restricts the iteration
 (define-iter-control-clause below ()
   ((below e) (while (< e 3))))
@@ -771,6 +784,51 @@
 (test '(6 . 3)
   (iter (for x in-list '(1 2 3))
         (collecting (a b) (values 0 0) (values (+ a x) (+ b 1)) (cons a b))))
+
+;; An else collector keeps no state and accumulates nothing: the default is the
+;; value of a normal termination, so the values such a form returns are the ones
+;; its two-argument finish-if clauses return.
+(test '(3 4)
+  (iter* (for i (up-from 1 6)) (for j (up-from 1 6))
+         (finish-if (= (* i j) 12) (list i j))
+         (else #f)))
+(test #f
+  (iter* (for i (up-from 1 6)) (for j (up-from 1 6))
+         (finish-if (= (* i j) 7) (list i j))
+         (else #f)))
+(test 'quit
+  (iter (for x (in-list '(a b quit c))) (finish-if (eq? x 'quit) x) (else 'none)))
+(test 'none
+  (iter (for x (in-list '(a b c))) (finish-if (eq? x 'quit) x) (else 'none)))
+(test 'none
+  (iter (for x (in-list '(1 2 3))) (while (< x 0)) (finish-if #t x) (else 'none)))
+(test 2
+  (iter (for x (in-list '(1 2 3))) (when (even? x)) (finish-if #t x) (else 'none)))
+(test '(1 b)
+  (iter* (for x (in-list '(1 2))) (for y (in-list '(a b)))
+         (finish-if (eq? y 'b) (list x y))
+         (else 'none)))
+(test 'empty (iter (for x (in-list '())) (else 'empty)))
+(test 3 (iter (for x (in-list '(1 2))) (else (+ 1 2))))
+;; It accumulates nothing, but the passes and their effects still happen.
+(test '(done (1 2 3))
+  (let* ((seen '())
+         (result (iter (for x (in-list '(1 2 3)))
+                       (begin (set! seen (cons x seen)))
+                       (else 'done))))
+    (list result (reverse seen))))
+;; The default is access-restricted: a driver's state variable is in reach, a
+;; per-item variable is not.
+(test 0 (iter (for (v i) (in-vector (vector))) (else i)))
+(test #t (expansion-error? '(iter (for x (in-list '())) (else x))))
+;; It is a collector: it ends the clause list, and it takes one default.
+(test #t (expansion-error? '(iter (for x (in-list '(1))) (else 1) (collect x))))
+(test #t (expansion-error? '(iter (else 1) (for x (in-list '(1))) (collect x))))
+(test #t (expansion-error? '(iter (for x (in-list '(1))) (else))))
+(test #t (expansion-error? '(iter (for x (in-list '(1))) (else 1 2))))
+(test #t (expansion-error? '(iter* (for x (in-list '(1))) (else))))
+(test #t (expansion-error? '(iter* (for x (in-list '(1))) (else 1 2))))
+(test #t (expansion-error? '(iter (else 1))))
 
 
 ;; A clause defined with define-iter-control-clause may expand into any control

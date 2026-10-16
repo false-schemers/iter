@@ -285,7 +285,7 @@
 ; accumulated skeleton on as one tail.  SKELETON is one list of per-clause
 ; (outer loop test inner step exit) tuples, in the shape iter-skeleton wants.
 (define-syntax %iterate
-  (syntax-rules (when unless cond begin let iter %group-members)
+  (syntax-rules (when unless cond begin else let iter %group-members)
     ; Keep the unadorned Scheme conditionals as iteration controls: they are not
     ; clause macros, so hand their test to the skipping primitive here.
     ((%iterate phase ((when exp) . clauses) name k c . res-body)
@@ -294,6 +294,8 @@
      (skipping %as-ncc (exp) %iterate-next phase name k c clauses . res-body))
     ((%iterate phase ((cond . cargs) . clauses) . rest)
      (%syntax-error "cond is not an iter clause; use (finish-if test) or (finish-if test expr)"))
+    ((%iterate phase ((else . args) . clauses) . rest)
+     (%syntax-error "the else collector must be the final clause"))
     ; An iter clause is one driver, whatever its members do: each member is processed by
     ; the ordinary clause protocol, in order, and %group-members then checks that the
     ; member left the phase at driver level. Unrestricted iterate (iter*, phase #f) runs
@@ -360,7 +362,7 @@
 ; 'iter' is a flat (clause block is spliced into the form) version of 'iterate'
 
 (define-syntax iter
-  (syntax-rules (=> begin iter let for enumerating when unless)
+  (syntax-rules (=> begin else iter let for enumerating when unless)
     ; Anonymous strict iteration.
     ((iter (cname . cargs) . more)
      (iter 1 () (cname . cargs) . more))
@@ -370,6 +372,11 @@
      (%syntax-error "begin collector requires at least one expression"))
     ((iter 1 (clause ...) (begin expr1 expr2 ...))
      (iter 1 (clause ...) (collect-last (begin expr1 expr2 ...) (eof-object))))
+    ; An else collector keeps no state of its own: the form returns its default.
+    ((iter 1 (clause ...) (else default))
+     (iter 1 (clause ...) (collecting () (values) (values) default)))
+    ((iter 1 (clause ...) (else . args))
+     (%syntax-error "else collector takes one default expression"))
     ; An iter clause is a driver, so it cannot be the final collector.
     ((iter 1 (clause ...) (iter . args))
      (%syntax-error "an iter clause is a driver and cannot be the final clause"))
@@ -598,7 +605,7 @@
 ; we need to keep the illusion here to pretend derived clauses may expand into them
 
 (define-syntax %unfake-cn
-  (syntax-rules (when unless begin iter %iterate-next %iter*-rewrite %iter*-gather-next)
+  (syntax-rules (when unless begin else iter %iterate-next %iter* %iter*-rewrite %iter*-gather-next)
     ; The iter* walkers recognize clauses by name, so hand them the rewritten
     ; clause instead of expanding it through the field protocol.
     ((_ cn as tpls %iter*-rewrite phase . rest)
@@ -608,6 +615,20 @@
     ; An iter group is a clause of %iterate, not a clause macro of its own.
     ((_ iter as ms %iterate-next phase name k c clauses . res-body)
      (%iterate phase ((iter . ms) . clauses) name k c . res-body))
+    ; A trailing begin and an else are collectors recognized by name, not clause
+    ; macros, so a derived clause expanding into one is rewritten here, exactly as
+    ; iter and iter* rewrite them when they are written directly.  A begin is the
+    ; collector only in the final position, which is where the result binder its
+    ; definition supplies arrives with an empty clause list.
+    ((_ begin as ((result) exp1 exp ...) %iterate-next phase name k c () . rest)
+     (collect-last as ((result) (begin exp1 exp ...) (eof-object))
+       %iterate-next phase name k c () . rest))
+    ((_ begin as ((result) exp1 exp ...) %iter* . rest)
+     (collect-last as ((result) (begin exp1 exp ...) (eof-object)) %iter* . rest))
+    ((_ else as ((result) default) next . rest)
+     (collecting as ((result) () (values) (values) default) next . rest))
+    ((_ else as tpls next . rest)
+     (%syntax-error "else collector takes one default expression"))
     ((_ when as (exp) next . rest) (skipping as ((not exp)) next . rest))
     ((_ unless as (exp) next . rest) (skipping as (exp) next . rest))
     ((_ begin as (exp ...) next . rest) (skipping as ((begin exp ... #f)) next . rest))
@@ -1077,7 +1098,7 @@
 ; anding
 
 (define-syntax iter*
-  (syntax-rules (begin iter let for enumerating when unless)
+  (syntax-rules (begin else iter let for enumerating when unless)
     ; An iter* needs at least one driver clause and a collector clause, so
     ; the empty form is a syntax error rather than an unspecified value.
     ((iter*) (%syntax-error "iter* requires a driver clause and a collector clause"))
@@ -1102,6 +1123,10 @@
      (%syntax-error "begin collector requires at least one expression"))
     ((iter* clause0 clause ... (begin expr1 expr2 ...))
      (iter* clause0 clause ... (collect-last (begin expr1 expr2 ...) (eof-object))))
+    ((iter* clause0 clause ... (else default))
+     (iter* clause0 clause ... (collecting () (values) (values) default)))
+    ((iter* clause0 clause ... (else . args))
+     (%syntax-error "else collector takes one default expression"))
     ((iter* clause0 clause ... (iter . args))
      (%syntax-error "an iter clause is a driver and cannot be the final clause"))
     ; A let clause may appear in any other position of an iter*, but the final
