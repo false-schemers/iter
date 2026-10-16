@@ -53,6 +53,8 @@
      (%indep 0 () (((v ...) x) ...) . forms))
     ((%indep 0 () () form) form)
     ((%indep 0 () () . forms) (let () . forms))
+    ; All-single-value bindings are exactly a let, so skip the temporaries.
+    ((%indep 0 (((v) x) ...) () . forms) (let ((v x) ...) . forms))
     ((%indep 0 ((aa x) . b*) () . forms)
      (%indep 1 () () x () aa b* . forms))
     ; simplify and normalize trivial bindings
@@ -101,19 +103,6 @@
          ((_ v2) kt) ((_ x) kf)))) 
        (ck v1)))))
 
-; check that all step tags in bb2 are present in bb1 too (sanity check)
-(define-syntax %if-steps-compatible
-  (syntax-rules () ; (_ bb1 bb2 kt kf)
-    ((%if-steps-compatible bb1 bb2 kt kf)
-     (%if-steps-compatible 1 bb1 bb1 bb2 kt kf))
-    ((%if-steps-compatible 1 bb bb1 () kt kf) kt)
-    ((%if-steps-compatible 1 () bb1 bb2 kt kf) kf)
-    ((%if-steps-compatible 1 ((v1 . r1) . bb) bb1 ((v2 . r2) . bb2) kt kf)
-     (%if-same-id v1 v2
-       (%if-steps-compatible 1 bb1 bb1 bb2 kt kf)
-       (%if-steps-compatible 1 bb bb1 ((v2 . r2) . bb2) kt kf)))))
-     
-
 ; merge two sets of step bindings removing duplicates (second set's steps win)
 ; step label names are taken from bb1, not bb2 -- bb1 labels have the colors we need! 
 ; Note: step bindings are assymetrical: bb1 has 1 expression and 1 var list, bb2 has 0 or 1 expressions
@@ -134,16 +123,14 @@
        (%steps-merge 1 bb bb2 k rbb . a*) ; skip
        (%steps-merge 2 v s l bb nbb bb2 k rbb . a*)))
     ((%steps-merge bb1 bb2 k . a*)
-     (%if-steps-compatible bb1 bb2
-       (%steps-merge 1 bb1 bb2 k () . a*)
-       (%syntax-error "iter: one of step labels not found" bb1 bb2)))))
+     (%steps-merge 1 bb1 bb2 k () . a*))))
 
 ; take step labels from ll, and replace steps in bb with identity for labels following ones in ll
 ; FIXME: neither set of labels can contain ... or _ identifiers
 (define-syntax %steps<=
   (syntax-rules () ; (_ bb ll k . a*) ==> (k rbb . a*)
     ((%steps<= 1 () ll k rbb . a*) (k rbb . a*))
-    ((%steps<= 1 ((v s l) . bb) (nv . ll) k rbb . a*)
+    ((%steps<= 1 ((v s l) . bb) ((_ _ _ _ (nv ns) _) . ll) k rbb . a*)
      (%if-same-id v nv
        (%steps<= 1 bb ll k ((l s) . rbb) . a*)
        (%syntax-error "internal: label mismatch" v nv)))
@@ -184,8 +171,8 @@
      (let-syntax
        ((mname
          (syntax-rules (<= = =>)
-           ((_ <= step-sname (... ...))
-            (%steps<= ((sname sexpr svars) ...) (step-sname (... ...))
+           ((_ <= skeleton)
+            (%steps<= ((sname sexpr svars) ...) skeleton
               %indep (lname . lvars)))
            ((_ = (override-sname override-sexpr))
             (%steps= ((sname sexpr svars) ...) (override-sname override-sexpr)
@@ -220,15 +207,10 @@
 
 ; Collector initializers (state and outer) are evaluated once, before the loop, so each must be
 ; a variable, a constant, a lambda, or a values form of these. 'collecting' wraps every
-; collector initializer in %travels, which rejects anything else at expansion time. It also
-; marks the initializer with %collector-init; the skeleton then checks each marked
-; initializer against every name the iteration binds, so that outside bindings of the same
-; names cannot be seen through it. Driver initializers are not marked and keep let-like
-; behavior.
-(define-syntax %collector-init
-  (syntax-rules ()
-    ((_ . args) (%syntax-error "internal collector initializer marker used directly"))))
-
+; collector initializer in %travels, which rejects anything else at expansion time and marks
+; it for the skeleton: a wrapped initializer is checked against every name the iteration
+; binds, so that outside bindings of the same names cannot be seen through it. Driver
+; initializers are not wrapped and keep let-like behavior.
 (define-syntax %travels
   (syntax-rules (quote lambda values)
     ((_ ()) (syntax-error "expression must be a variable, a constant, or a lambda" ()))
@@ -239,8 +221,8 @@
     ((_ x) x)))
 
 (define-syntax %scope-init
-  (syntax-rules (%collector-init)
-    ((_ ids (%collector-init e)) (%capture-each ids e))
+  (syntax-rules (%travels)
+    ((_ ids (%travels e)) (%capture-each ids (%travels e)))
     ((_ ids e) e)))
 
 ; Like %indep, but each binding's expression is first passed through %scope-init.
@@ -252,14 +234,14 @@
 
 (define-syntax iter-skeleton
   (syntax-rules ()
-    ((iter-skeleton <name> <clauses> <result> <repeat>)
-     (iter-skeleton 1 () <clauses> <name> <clauses> <result> () <repeat>))
     ((iter-skeleton <name> <clauses> <result> <conds> <repeat>)
      (iter-skeleton 1 () <clauses> <name> <clauses> <result> <conds> <repeat>))
-    ((iter-skeleton 1 (<lv> ...) 
-       ((<outer> ((<lvar> ...) <lexpr>) <test> <inner> <step> <exit>) . <more-clauses>) 
-       <name> <clauses> <result> <conds> <repeat>)
-     (iter-skeleton 1 (<lv> ... <lvar> ...) <more-clauses> <name> <clauses> <result> <conds> <repeat>))
+    ; Stage 1 collects the loop variables of every clause; everything else travels
+    ; along untouched.
+    ((iter-skeleton 1 (<lv> ...)
+       ((<outer> ((<lvar> ...) <lexpr>) <test> <inner> <step> <exit>) . <more-clauses>)
+       . rest)
+     (iter-skeleton 1 (<lv> ... <lvar> ...) <more-clauses> . rest))
     ((iter-skeleton 1 <lvars> ()
        <name> ((((<ovar> ...) <oexpr>) ((<lvar> ...) <lexpr>) <texpr> 
                 ((<ivar> ...) <iexpr>) (<sname> <sexpr>) ((<evar> ...) <eexpr>)) ...)
@@ -290,111 +272,95 @@
   (syntax-rules ()
     ((_ . args) (%syntax-error "internal iteration marker used directly"))))
 
+; Unrestricted engine entry: iter* builds its nest out of these.  At phase #f the
+; clause order that iter enforces is not enforced.
 (define-syntax iterate
   (syntax-rules (=>)
-    ; Unrestricted engine entry used by iter* and standalone for forms.
-    ((iterate ((cname . cargs) ...) => res body ...)
-     (%iterate loop () () () () () () () () #f #f
-       ((cname . cargs) ...) res (let () body ... (loop))))
-    ((iterate ((cname . cargs) ...) body ...)
-     (%iterate loop () () () () () () () () #f #f
-       ((cname . cargs) ...) (if #f #f) (let () body ... (loop))))
     ((iterate name ((cname . cargs) ...) => res body ...)
-     (%iterate name () () () () () () () () #f #f
-       ((cname . cargs) ...) res (let () body ...)))
-    ((iterate name ((cname . cargs) ...) body ...)
-     (%iterate name () () () () () () () () #f #f
-       ((cname . cargs) ...) (if #f #f) (let () body ...)))))
+     (%iterate #f ((cname . cargs) ...)
+       name () () res (let () body ...)))))
 
+; (%iterate PHASE CLAUSES NAME SKELETON CONDS RESULT BODY): the phase and the
+; clause list lead, so that a rule which only rewrites a clause hands the whole
+; accumulated skeleton on as one tail.  SKELETON is one list of per-clause
+; (outer loop test inner step exit) tuples, in the shape iter-skeleton wants.
 (define-syntax %iterate
   (syntax-rules (when unless cond begin let iter %group-members)
-    ; Keep the unadorned Scheme conditionals as iteration controls.
-    ((%iterate name o l t i s e c p phase mode ((when exp) . clauses) . res-body)
-     (%iterate name o l t i s e c p phase mode ((skipping (not exp)) . clauses) . res-body))
-    ((%iterate name o l t i s e c p phase mode ((unless exp) . clauses) . res-body)
-     (%iterate name o l t i s e c p phase mode ((skipping exp) . clauses) . res-body))
-    ((%iterate name o l t i s e c p phase mode ((cond . cargs) . clauses) . res-body)
+    ; Keep the unadorned Scheme conditionals as iteration controls: they are not
+    ; clause macros, so hand their test to the skipping primitive here.
+    ((%iterate phase ((when exp) . clauses) name k c . res-body)
+     (skipping %as-ncc ((not exp)) %iterate-next phase name k c clauses . res-body))
+    ((%iterate phase ((unless exp) . clauses) name k c . res-body)
+     (skipping %as-ncc (exp) %iterate-next phase name k c clauses . res-body))
+    ((%iterate phase ((cond . cargs) . clauses) . rest)
      (%syntax-error "cond is not an iter clause; use (finish-if test) or (finish-if test expr)"))
     ; An iter clause is one driver, whatever its members do: each member is processed by
     ; the ordinary clause protocol, in order, and %group-members then checks that the
     ; member left the phase at driver level. Unrestricted iterate (iter*, phase #f) runs
     ; the members at phase 1 and restores #f at the end of the group.
-    ((%iterate name o l t i s e c p #f mode ((iter) . clauses) . res-body)
+    ((%iterate #f ((iter m0 m ...) . clauses) . rest)
+     (%iterate 1 (m0 (%group-members #f (m ...)) . clauses) . rest))
+    ((%iterate phase ((iter) . clauses) . rest)
      (%syntax-error "an iter clause needs one or more driver clauses"))
-    ((%iterate name o l t i s e c p #f mode ((iter m0 m ...) . clauses) . res-body)
-     (%iterate name o l t i s e c p 1 mode (m0 (%group-members #f (m ...)) . clauses) . res-body))
-    ((%iterate name o l t i s e c p phase mode ((iter) . clauses) . res-body)
-     (%syntax-error "an iter clause needs one or more driver clauses"))
-    ((%iterate name o l t i s e c p phase mode ((iter m0 m ...) . clauses) . res-body)
-     (%iterate name o l t i s e c p phase mode (m0 (%group-members 1 (m ...)) . clauses) . res-body))
+    ((%iterate phase ((iter m0 m ...) . clauses) . rest)
+     (%iterate phase (m0 (%group-members 1 (m ...)) . clauses) . rest))
     ; After each member, the phase must be driver level. A control or collector member
     ; leaves it at 2 or 3, which is an error. At the end, the group restores its phase.
-    ((%iterate name o l t i s e c p 1 mode ((%group-members R ()) . clauses) . res-body)
-     (%iterate name o l t i s e c p R mode clauses . res-body))
-    ((%iterate name o l t i s e c p 1 mode ((%group-members R (m0 m ...)) . clauses) . res-body)
-     (%iterate name o l t i s e c p 1 mode (m0 (%group-members R (m ...)) . clauses) . res-body))
-    ((%iterate name o l t i s e c p phase mode ((%group-members R ms) . clauses) . res-body)
+    ((%iterate 1 ((%group-members R ()) . clauses) . rest)
+     (%iterate R clauses . rest))
+    ((%iterate 1 ((%group-members R (m0 m ...)) . clauses) . rest)
+     (%iterate 1 (m0 (%group-members R (m ...)) . clauses) . rest))
+    ((%iterate phase ((%group-members R ms) . clauses) . rest)
      (%syntax-error "an iter clause accepts only driver clauses"))
     ; A begin control runs its expressions for effect, then continues. Its skip test
     ; (begin expr ... #f) is never true, so it is a skipping control that never skips.
-    ((%iterate name o l t i s e c p phase mode ((begin expr ...) . clauses) . res-body)
-     (%iterate name o l t i s e c p phase mode ((skipping (begin expr ... #f)) . clauses) . res-body))
+    ((%iterate phase ((begin expr ...) . clauses) name k c . res-body)
+     (skipping %as-ncc ((begin expr ... #f)) %iterate-next phase
+       name k c clauses . res-body))
     ; A let clause is not a driver, so it is not a member of an iter group.
-    ((%iterate name o l t i s e c p phase mode ((let . args) (%group-members R ms) . clauses) . res-body)
+    ((%iterate phase ((let . args) (%group-members R ms) . clauses) . rest)
      (%syntax-error "an iter clause accepts only driver clauses"))
     ; Otherwise the let clause belongs to iter* only.  Every position an iter*
     ; allows one in is handled by iter* itself or by %iter*-next, so reaching
     ; here means the form is an iter.
-    ((%iterate name o l t i s e c p phase mode ((let . args) . clauses) . res-body)
+    ((%iterate phase ((let . args) . clauses) . rest)
      (%syntax-error "let clause is valid only in iter*"))
-    ; Delegate to the clause macro, carrying phase and mode through the protocol.
-    ((%iterate name o l t i s e c p phase mode ((cname arg ...) . clauses) . res-body)
-     (cname %as-ncc (arg ...) %iterate-next phase mode
-       name o l t i s e c p clauses . res-body))
-    ; Check for prog forms that cannot be used in iter.
-    ((%iterate name o l t i s e c (p . mop) phase mode () . res-body)
-     (%syntax-error "unexpected prog clauses in iterate" '(p . morep)))
-    ; When the clause list is exhausted, validate the selected form's phase.
-    ((%iterate name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-              phase mode () result body)
-     (%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     phase mode result body))))
+    ; Delegate to the clause macro, carrying the phase through the protocol.
+    ((%iterate phase ((cname arg ...) . clauses) name k c . res-body)
+     (cname %as-ncc (arg ...) %iterate-next phase name k c clauses . res-body))
+    ; When the clause list is exhausted, validate the selected form's phase, and
+    ; hand the skeleton over in the shape iter-skeleton wants it.
+    ((%iterate phase () name k c result body)
+     (%iterate-final phase name k result c body))))
 
+; The phase the clauses left behind decides whether the form is complete.
 (define-syntax %iterate-final
   (syntax-rules ()
-    ; Unrestricted internal use.
-    ((%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     #f #f result body)
-     (iter-skeleton name ((o l t i s e) ...) result (c ...) body))
-    ; Ordinary iter comprehension: one or more drivers, then controls*, then the terminal collector.
-    ((%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     3 0 result body)
-     (iter-skeleton name ((o l t i s e) ...) result (c ...) body))
-    ((%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     0 mode result body)
+    ; Unrestricted internal use, and the ordinary comprehension: one or more
+    ; drivers, then controls, then the terminal collector.
+    ((%iterate-final #f . rest) (iter-skeleton . rest))
+    ((%iterate-final 3 . rest) (iter-skeleton . rest))
+    ((%iterate-final 0 . rest)
      (%syntax-error "iter requires at least one driver clause"))
-    ((%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     1 0 result body)
+    ((%iterate-final 1 . rest)
      (%syntax-error "iter comprehension requires a terminal collector"))
-    ((%iterate-final name (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p
-                     2 0 result body)
+    ((%iterate-final 2 . rest)
      (%syntax-error "iter comprehension requires a terminal collector"))
     ((_ . args)
      (%syntax-error "invalid iter clause order"))))
 
-; iterate-next just adds what iterator macro returned to all running lists
+; iterate-next adds what the clause macro answered to the running skeleton
 (define-syntax %iterate-next
   (syntax-rules ()
-    ((%iterate-next phase mode no nl nt ni ns ne (nc ...) name
-                    (o ...) (l ...) (t ...) (i ...) (s ...) (e ...) (c ...) p . rest)
-     (%iterate name
-       (o ... no) (l ... nl) (t ... nt) (i ... ni) (s ... ns) (e ... ne) (c ... nc ...)
-       p phase mode . rest))))
+    ((%iterate-next phase no nl nt ni ns ne (nc ...) name (k ...) (c ...)
+                    clauses . res-body)
+     (%iterate phase clauses name (k ... (no nl nt ni ns ne)) (c ... nc ...)
+       . res-body))))
 
 ; 'iter' is a flat (clause block is spliced into the form) version of 'iterate'
 
 (define-syntax iter
-  (syntax-rules (=> begin iter let for enumerating unfolding)
+  (syntax-rules (=> begin iter let for enumerating unfolding when unless)
     ; Anonymous strict iteration.
     ((iter (cname . cargs) . more)
      (iter 1 () (cname . cargs) . more))
@@ -413,6 +379,13 @@
     ; A clause that is a driver by construction cannot be the collector either,
     ; and saying so beats the report from treating it as one -- forgetting the
     ; collector is the likeliest way to arrive here.
+    ; A filtering control in the final position is the likeliest sign of a
+    ; forgotten collector, and when and unless are not clause macros that
+    ; could report it themselves.
+    ((iter 1 (clause ...) (when . args))
+     (%syntax-error "a control clause cannot be the final clause; end with a collector clause"))
+    ((iter 1 (clause ...) (unless . args))
+     (%syntax-error "a control clause cannot be the final clause; end with a collector clause"))
     ((iter 1 (clause ...) (for . args))
      (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
     ((iter 1 (clause ...) (enumerating . args))
@@ -421,8 +394,8 @@
      (%syntax-error "an unfolding clause is a driver and cannot be the final clause; end with a collector clause"))
     ; An ordinary iter form is a comprehension; its final clause is the collector.
     ((iter 1 (clause ...) (last-cname . last-cargs))
-     (%iterate loop () () () () () () () () 0 0
-       (clause ... (for res last-cname . last-cargs)) res (let () (loop))))
+     (%iterate 0 (clause ... (for res last-cname . last-cargs))
+       loop () () res (let () (loop))))
     ; There is no => result form: iter results come from a collector or a trailing begin.
     ((iter 1 (clause ...) => . rest)
      (%syntax-error "iter has no => form; end with a collector or a trailing begin"))
@@ -438,8 +411,16 @@
 ; performed by the driver/collector entry macros below, not by this helper.
 (define-syntax iterating
   (syntax-rules (%as-ncc)
-    ((iterating %as-ncc (ovars oinit vars init test ivars iinit sname step evars einit) . rest)
-     (iterating 1 () (ovars oinit vars init test ivars iinit sname step evars einit) . rest))
+    ; Canonical fields -- every variable position is already a list -- go straight
+    ; to the continuation.  This is the path the built-in clauses take.
+    ((iterating %as-ncc ((ovar ...) oinit (var ...) init test (ivar ...) iinit
+                         sname step (evar ...) einit)
+                next phase . rest)
+     (next phase ((ovar ...) oinit) ((var ...) init) test ((ivar ...) iinit)
+           (sname step) ((evar ...) einit) () . rest))
+    ; Otherwise an identifier stands for a list of one, position by position.
+    ((iterating %as-ncc fields . rest)
+     (iterating 1 () fields . rest))
     ((iterating 1 () ((ovar ...) oinit vars init test ivars iinit sname step evars einit) . rest)
      (iterating 2 ((ovar ...) oinit) (vars init test ivars iinit sname step evars einit) . rest))
     ((iterating 1 () (ovar oinit vars init test ivars iinit sname step evars einit) . rest)
@@ -456,21 +437,21 @@
      (iterating 5 (ovars oinit vars init test ivars iinit sname step (evar ...) einit) . rest))
     ((iterating 4 (ovars oinit vars init test ivars iinit sname step) (evar einit) . rest)
      (iterating 5 (ovars oinit vars init test ivars iinit sname step (evar) einit) . rest))
-    ((iterating 5 (ovars oinit vars init test ivars iinit sname step evars einit) next phase mode . rest)
-     (next phase mode (ovars oinit) (vars init) test (ivars iinit) (sname step) (evars einit) () . rest))))
+    ((iterating 5 (ovars oinit vars init test ivars iinit sname step evars einit) next phase . rest)
+     (next phase (ovars oinit) (vars init) test (ivars iinit) (sname step) (evars einit) () . rest))))
 
 ; Driver gate used by enumerators and by the built-in file enumerator, whose
 ; normal-exit cleanup needs the full internal skeleton form.
 (define-syntax %drivering
   (syntax-rules (%as-ncc)
-    ((%drivering %as-ncc fields next phase mode . rest)
-     (%drivering phase fields next mode . rest))
-    ((%drivering #f fields next mode . rest)
-     (iterating %as-ncc fields next #f mode . rest))
-    ((%drivering 0 fields next mode . rest)
-     (iterating %as-ncc fields next 1 mode . rest))
-    ((%drivering 1 fields next mode . rest)
-     (iterating %as-ncc fields next 1 mode . rest))
+    ((%drivering %as-ncc fields next phase . rest)
+     (%drivering phase fields next . rest))
+    ((%drivering #f fields next . rest)
+     (iterating %as-ncc fields next #f . rest))
+    ((%drivering 0 fields next . rest)
+     (iterating %as-ncc fields next 1 . rest))
+    ((%drivering 1 fields next . rest)
+     (iterating %as-ncc fields next 1 . rest))
     ((_ 2 . rest)
      (%syntax-error "driver clause cannot follow a control clause"))
     ((_ 3 . rest)
@@ -481,11 +462,11 @@
 ; General multi-state driver, with no normal-exit result fields.
 (define-syntax enumerating
   (syntax-rules (%as-ncc)
-    ((enumerating %as-ncc (ovars oinit vars init test ivars iinit sname step)
-                  next phase mode . rest)
+    ((enumerating %as-ncc (ovars oinit vars init test ivars iinit step)
+                  next phase . rest)
      (%drivering %as-ncc
-       (ovars oinit vars init test ivars iinit sname step () (values))
-       next phase mode . rest))))
+       (ovars oinit vars init test ivars iinit driver-step step () (values))
+       next phase . rest))))
 
 ; Public one-state unfolding clause. In state-as-item form, the initializer
 ; returns seed, stop predicate, and successor; the state itself is yielded. In
@@ -496,34 +477,36 @@
   (syntax-rules (%as-ncc)
     ;; State-as-item variant: init returns seed, stop predicate, successor.
     ((unfolding %as-ncc ((state) init) . rest)
-     (enumerating %as-ncc
+     (%drivering %as-ncc
        ((seed* p* g*) init
-        state seed*
+        (state) seed*
         (p* state)
         () (values)
-        state (g* state))
+        driver-step (g* state)
+        () (values))
        . rest))
     ;; Mapped variant: init returns seed, stop predicate, mapper, successor.
     ((unfolding %as-ncc ((item state) init) . rest)
-     (enumerating %as-ncc
+     (%drivering %as-ncc
        ((seed* p* f* g*) init
-        state seed*
+        (state) seed*
         (p* state)
         (item) (f* state)
-        state (g* state))
+        driver-step (g* state)
+        () (values))
        . rest))))
 
 ; Simplification of 'iterating' for collector clauses
 (define-syntax %collecting-iterating
   (syntax-rules (%as-ncc)
-    ((%collecting-iterating %as-ncc fields next phase mode . rest)
-     (%collecting-iterating phase fields next mode . rest))
-    ((%collecting-iterating #f fields next mode . rest)
-     (iterating %as-ncc fields next #f mode . rest))
-    ((%collecting-iterating 1 fields next mode . rest)
-     (iterating %as-ncc fields next 3 mode . rest))
-    ((%collecting-iterating 2 fields next mode . rest)
-     (iterating %as-ncc fields next 3 mode . rest))
+    ((%collecting-iterating %as-ncc fields next phase . rest)
+     (%collecting-iterating phase fields next . rest))
+    ((%collecting-iterating #f fields next . rest)
+     (iterating %as-ncc fields next #f . rest))
+    ((%collecting-iterating 1 fields next . rest)
+     (iterating %as-ncc fields next 3 . rest))
+    ((%collecting-iterating 2 fields next . rest)
+     (iterating %as-ncc fields next 3 . rest))
     ((_ 0 . rest)
      (%syntax-error "collector requires a preceding driver"))
     ((_ 3 . rest)
@@ -538,98 +521,82 @@
 (define-syntax collecting
   (syntax-rules (%as-ncc)
     ; ((result) vars init update result-expr)
-    ((collecting %as-ncc ((result) vars init update result-expr) next phase mode . rest)
+    ((collecting %as-ncc ((result) vars init update result-expr) next phase . rest)
      (%collecting-iterating %as-ncc
-       (() (values) vars (%collector-init (%travels init)) #f () (values) step-tag update (result) result-expr)
-       next phase mode . rest))
+       (() (values) vars (%travels init) #f () (values) step-tag update (result) result-expr)
+       next phase . rest))
     ; ((result) vars init stop update result-expr): stop is tested before each item,
     ; and a true value ends the loop before the item is evaluated again.
-    ((collecting %as-ncc ((result) vars init stop update result-expr) next phase mode . rest)
+    ((collecting %as-ncc ((result) vars init stop update result-expr) next phase . rest)
      (%collecting-iterating %as-ncc
-       (() (values) vars (%collector-init (%travels init)) stop () (values) step-tag update (result) result-expr)
-       next phase mode . rest))
+       (() (values) vars (%travels init) stop () (values) step-tag update (result) result-expr)
+       next phase . rest))
     ; ((result) (ovars oinit) vars init stop update result-expr): outer state is bound
     ; once, outside the loop, before the state; its initializer cannot see iteration values.
     ((collecting %as-ncc ((result) (ovars oinit) vars init stop update result-expr)
-                 next phase mode . rest)
+                 next phase . rest)
      (%collecting-iterating %as-ncc
-       (ovars (%collector-init (%travels oinit)) vars (%collector-init (%travels init)) stop () (values) step-tag update (result) result-expr)
-       next phase mode . rest))))
+       (ovars (%travels oinit) vars (%travels init) stop () (values) step-tag update (result) result-expr)
+       next phase . rest))))
 
 ; Public simplification of 'collecting': return the final value of one accumulator.
 ; The sname argument is accepted for compatibility but no longer used; the step
 ; label is generated.
 (define-syntax folding
   (syntax-rules (%as-ncc)
-    ((folding %as-ncc ((result) state init sname step) . rest)
-     (collecting %as-ncc ((result) state init step state) . rest))
-    ((folding %as-ncc ((result) state init sname step ignored-result) . rest)
-     (collecting %as-ncc ((result) state init step state) . rest))
-    ((folding %as-ncc (state init sname step result) . rest)
+    ((folding %as-ncc ((result) state init step) . rest)
      (collecting %as-ncc ((result) state init step state) . rest))))
 
 
-; The skipping, breaking, and terminating primitives are the control-phase
-; gates. In strict iter they advance 1 -> 2 or remain in 2; in unrestricted
-; iterate they preserve the #f phase.
+; A control clause keeps the iteration at control level: in a strict iter form it
+; advances 1 -> 2 and remains at 2; in unrestricted internal use it preserves the
+; #f phase. The three primitives below share this gate, which hands the clause's
+; own emitter the new phase.
+(define-syntax %control-phase
+  (syntax-rules () ; (_ phase emit form next . rest)
+    ((_ #f emit form next . rest) (emit form next #f . rest))
+    ((_ 1 emit form next . rest) (emit form next 2 . rest))
+    ((_ 2 emit form next . rest) (emit form next 2 . rest))
+    ((_ 0 emit form next . rest)
+     (%syntax-error "a control clause must follow a driver clause"))
+    ((_ 3 emit form next . rest)
+     (%syntax-error "a control clause cannot follow the collector"))
+    ((_ . rest)
+     (%syntax-error "invalid control clause phase"))))
+
+; Filtering control: the current pass is abandoned and every driver above steps.
 (define-syntax skipping
   (syntax-rules (%as-ncc)
-    ((skipping %as-ncc (exp) next #f mode name o () t i s . rest)
-     (%syntax-error "skipping: no driver clauses above"))
-    ((skipping %as-ncc (exp) next #f mode name o l t i s . rest)
-     (%skipping-emit (exp) next #f mode name o l t i s . rest))
-    ((skipping %as-ncc (exp) next 1 mode name o l t i s . rest)
-     (%skipping-emit (exp) next 2 mode name o l t i s . rest))
-    ((skipping %as-ncc (exp) next 2 mode name o l t i s . rest)
-     (%skipping-emit (exp) next 2 mode name o l t i s . rest))
-    ((_ . x) (%syntax-error "skipping: invalid clause phase"))))
+    ((skipping %as-ncc (exp) next #f name () . rest)
+     (%syntax-error "a control clause must follow a driver clause"))
+    ((skipping %as-ncc (exp) next phase . rest)
+     (%control-phase phase %skipping-emit (exp) next . rest))))
 
 (define-syntax %skipping-emit
   (syntax-rules ()
-    ((%skipping-emit (exp) next phase mode name o l t i ((sname step) ...) e c p . rest)
-     (next phase mode
+    ((%skipping-emit (exp) next phase name k . rest)
+     (next phase
            (() (values))               ;+ outer bindings
            (() (values))               ;+ loop variable bindings
            #f                          ;+ break test
            (() (values))               ;+ inner bindings
            (dummy (values))            ;+ default step
            (() (values))               ;+ exit bindings
-           ((exp (name <= sname ...))) ;+ cond clauses
-           name o l t i ((sname step) ...) e c p . rest))))
+           ((exp (name <= k)))         ;+ cond clauses
+           name k . rest))
+    ((_ . args) (%syntax-error "in iter*, a control clause must be one of the built-in controls"))))
 
+; Early return with a value of its own: the cond clause it adds is taken as is.
 (define-syntax breaking
-  (syntax-rules (%as-ncc =>)
-    ((breaking %as-ncc (cexp => fexp) next phase mode . rest)
-     (%breaking-phase phase (cexp => fexp) next mode . rest))
-    ((breaking %as-ncc (cexp rexp) next phase mode . rest)
-     (%breaking-phase phase (cexp rexp) next mode . rest))
+  (syntax-rules (%as-ncc)
+    ((breaking %as-ncc (cexp rexp) next phase . rest)
+     (%control-phase phase %breaking-emit (cexp rexp) next . rest))
     ((_ . x) (%syntax-error "breaking: invalid use" '(_ . x)))))
 
-(define-syntax %breaking-phase
-  (syntax-rules ()
-    ((_ #f form next mode . rest)
-     (%breaking-emit form next #f mode . rest))
-    ((_ 1 form next mode . rest)
-     (%breaking-emit form next 2 mode . rest))
-    ((_ 2 form next mode . rest)
-     (%breaking-emit form next 2 mode . rest))
-    ((_ . rest)
-     (%syntax-error "breaking: invalid clause phase"))))
-
 (define-syntax %breaking-emit
-  (syntax-rules (=>)
-    ((%breaking-emit (cexp => fexp) next phase mode . rest)
-     (next phase mode
-           (() (values))
-           (() (values))
-           #f
-           (() (values))
-           (dummy (values))
-           (() (values))
-           ((cexp => fexp))
-           . rest))
-    ((%breaking-emit (cexp rexp) next phase mode . rest)
-     (next phase mode
+  (syntax-rules ()
+    ((%breaking-emit (cexp rexp) next phase . rest)
+     (next phase
            (() (values))
            (() (values))
            #f
@@ -639,27 +606,18 @@
            ((cexp rexp))
            . rest))))
 
+; Normal completion: a hidden state variable is set, so the loop re-enters and
+; the test above the item bindings ends the traversal through the exit fields.
 (define-syntax terminating
   (syntax-rules (%as-ncc)
-    ((terminating %as-ncc (exp) next phase mode name . rest)
-     (%terminating-phase phase (exp) next mode name . rest))
+    ((terminating %as-ncc (exp) next phase . rest)
+     (%control-phase phase %terminating-emit (exp) next . rest))
     ((_ . x) (%syntax-error "terminating: invalid use" '(_ . x)))))
-
-(define-syntax %terminating-phase
-  (syntax-rules ()
-    ((_ #f form next mode name . rest)
-     (%terminating-emit form next #f mode name . rest))
-    ((_ 1 form next mode name . rest)
-     (%terminating-emit form next 2 mode name . rest))
-    ((_ 2 form next mode name . rest)
-     (%terminating-emit form next 2 mode name . rest))
-    ((_ . rest)
-     (%syntax-error "terminating: invalid clause phase"))))
 
 (define-syntax %terminating-emit
   (syntax-rules ()
-    ((%terminating-emit (exp) next phase mode name . rest)
-     (next phase mode
+    ((%terminating-emit (exp) next phase name . rest)
+     (next phase
            (() (values))               ;+ outer bindings
            ((stop?) #f)                ;+ loop variable bindings
            stop?                       ;+ break test
@@ -674,9 +632,19 @@
 ; we need to keep the illusion here to pretend derived clauses may expand into them
 
 (define-syntax %unfake-cn
-  (syntax-rules (when unless)
+  (syntax-rules (when unless begin iter %iterate-next %iter*-rewrite %iter*-gather-next)
+    ; The iter* walkers recognize clauses by name, so hand them the rewritten
+    ; clause instead of expanding it through the field protocol.
+    ((_ cn as tpls %iter*-rewrite phase . rest)
+     (%iter*-rewrite (cn . tpls) . rest))
+    ((_ cn as tpls %iter*-gather-next phase . rest)
+     (%iter*-gather-next (cn . tpls) . rest))
+    ; An iter group is a clause of %iterate, not a clause macro of its own.
+    ((_ iter as ms %iterate-next phase name k c clauses . res-body)
+     (%iterate phase ((iter . ms) . clauses) name k c . res-body))
     ((_ when as (exp) next . rest) (skipping as ((not exp)) next . rest))
     ((_ unless as (exp) next . rest) (skipping as (exp) next . rest))
+    ((_ begin as (exp ...) next . rest) (skipping as ((begin exp ... #f)) next . rest))
     ((_ cn as tpls next . rest) (cn as tpls next . rest))))
 
 (define-syntax define-named-control-clause
@@ -687,13 +655,17 @@
          ((_ %as-ncc args next . rest) (%unfake-cn cn %as-ncc tpls next . rest))
          ...
          ((_ %as-ncc . more)
-          (%syntax-error "invalid use of iterate clause" 'cname))
+          (%syntax-error "invalid use of iteration clause" cname))
          ((_ . more) (sname . more)))))
     ((_ cname (l ...) ((* . args) (cn . tpls)) ...)
      (define-syntax cname
        (syntax-rules (%as-ncc l ...)
          ((_ %as-ncc args next . rest) (%unfake-cn cn %as-ncc tpls next . rest))
-         ...)))))
+         ...
+         ((_ %as-ncc . more)
+          (%syntax-error "invalid use of iteration clause" cname))
+         ((_ . more)
+          (%syntax-error "iteration clause used outside an iteration form" cname)))))))
 
 ; basic clauses
 
@@ -710,50 +682,6 @@
   ((_ expr) (terminating expr))
   ((_ expr result) (breaking expr result)))
 
-(define-named-control-clause with ()
-  ; generic style, with multiple vars
-  ((_ (var ...) init stag)
-   (iterating 
-     () (values) 
-     (var ...) init
-     #f ; unbounded
-     () (values)
-     stag (values var ...)
-     () (values)))
-  ((_ (var ...) init stag step)
-   (iterating 
-     () (values) 
-     (var ...) init
-     #f ; unbounded
-     () (values)
-     stag step
-     () (values)))
-  ; foof-loop style (with done? expr instead of guard predicate)
-  ((_ var init)
-   (iterating 
-     () (values) 
-     var init
-     #f ; unbounded
-     () (values)
-     var var ; NB: var is used as a step tag
-     () (values))) 
-  ((_ var init step)
-   (iterating 
-     () (values) 
-     var init
-     #f ; unbounded
-     () (values)
-     var step ; NB: var is used as a step tag
-     () (values))) 
-  ((_ var init step done?)
-   (iterating 
-     () (values) 
-     var init
-     done?
-     () (values)
-     var step ; NB: var is used as a step tag
-     () (values)))) 
-    
 ; The 'for' clause is pure syntax sugar, delegating the expansion to the embedded clause macro
 ; after sticking in vars in parenthesized form at first position. It supports both 
 ; foof-loop style (for v (in-xxx . args)) and flat iter style (for v in-xxx . args)
@@ -768,22 +696,7 @@
   ((_ (var ...) in-macro-name source ...)
    (in-macro-name (var ...) source ...))
   ((_ var in-macro-name source ...)
-   (in-macro-name (var) source ...))
-  ; redirect normal use to helper macro
-  (else => standalone-for))
-
-(define-syntax standalone-for
-  (syntax-rules ()
-    ; unnamed, implicit recursion
-    ((for ((arg ...) ...) body ...)
-     (iterate ((for arg ...) ...) body ...))
-    ; named, explicit recursion
-    ((for lp ((arg ...) ...) body ...)
-     (iterate lp ((for arg ...) ...) body ...))
-    ; flat, single-arg clauses only, implicit return (via reduced last clause)
-    ((for (vname arg ...) ... (last-arg ...))
-     (iterate ((for vname arg ...) ... (for res last-arg ...)) => res))))
-
+   (in-macro-name (var) source ...)))
 
 ; Simple scanners
 
@@ -917,11 +830,11 @@
   ((in-file (var la) file reader eof?)
    (%drivering 
      (p r e?) (let ((port (open-input-file file))) (values port reader eof?))
-     la (r p)
+     (la) (r p)
      (e? la) 
-     var la
+     (var) la
      la (r p) ; NB: la is used as a step tag
-     dummy (close-input-port p))))
+     (dummy) (close-input-port p))))
 
 ; SRFI 158-style generators are zero-argument procedures that return an
 ; end-of-file object when exhausted.  The generator and EOF predicate are
@@ -993,8 +906,8 @@
      (s c) (values step count)
      (n i) (values start 0)
      (>= i c)
-     var n
-     n (values (+ n s) (+  i 1))))) ; NB: n is used as a step tag
+     (var) n
+     (values (+ n s) (+  i 1)))))
 
 (define-named-control-clause in-range ()
   ((in-range () . more)
@@ -1056,20 +969,16 @@
 ; simple collectors
 
 (define-named-control-clause collect ()
-  ((collect (var) . more)
-   (collect (var l) . more))
-  ((collect (var l) elt)
+  ((collect (var) elt)
    (collecting (var)
-     l '()
+     (l) '()
      (cons elt l)
      (reverse l))))
 
 (define-named-control-clause collect-reverse ()
-  ((collect-reverse (var) . more)
-   (collect-reverse (var l) . more))
-  ((collect-reverse (var l) elt)
+  ((collect-reverse (var) elt)
    (collecting (var)
-     l '()
+     (l) '()
      (cons elt l)
      l)))
 
@@ -1077,27 +986,23 @@
   (if (null? rev) tail (append-reverse (cdr rev) (cons (car rev) tail))))
 
 (define-named-control-clause collect-append ()
-  ((collect-append (var) . more)
-   (collect-append (var l) . more))
-  ((collect-append (var l) elt)
+  ((collect-append (var) elt)
    (collecting (var)
-     l '()
+     (l) '()
      (append-reverse elt l)
      (reverse l))))
 
 (define-named-control-clause collect-append-reverse ()
-  ((collect-append-reverse (var) . more)
-   (collect-append-reverse (var l) . more))
-  ((collect-append-reverse (var l) elt)
+  ((collect-append-reverse (var) elt)
    (collecting (var)
-     l '()
+     (l) '()
      (append-reverse elt l)
      l)))
 
 (define-named-control-clause collect-vector ()
   ((collect-vector (var) elt)
    (collecting (var)
-     l '()
+     (l) '()
      (cons elt l)
      (list->vector (reverse l)))))
 
@@ -1105,51 +1010,41 @@
 ; collect-string sends each element to a string port. The default writer is
 ; display; a writer given as the second argument is called as (writer element port).
 (define-named-control-clause collect-string ()
-  ((collect-string (var) . more)
-   (collect-string (var p) . more))
-  ((collect-string (var p) elt)
-   (collect-string (var p) elt display))
-  ((collect-string (var p) elt writer)
+  ((collect-string (var) elt)
+   (collect-string (var) elt display))
+  ((collect-string (var) elt writer)
    (collecting (var)
-     p #f
+     (p) #f
      (let ((q (or p (call-with-values open-string-output-port cons))))
        (writer elt (car q))
        q)
      (if p ((cdr p)) ""))))
 
 (define-named-control-clause collect-sum ()
-  ((collect-sum (var) . more)
-   (collect-sum (var n) . more))
-  ((collect-sum (var n) elt)
+  ((collect-sum (var) elt)
    (collecting (var)
-     n 0
+     (n) 0
      (+ elt n)
      n)))
 
 (define-named-control-clause collect-product ()
-  ((collect-product (var) . more)
-   (collect-product (var n) . more))
-  ((collect-product (var n) elt)
+  ((collect-product (var) elt)
    (collecting (var)
-     n 1
+     (n) 1
      (* elt n)
      n)))
 
 (define-named-control-clause collect-min ()
-  ((collect-min (var) . more)
-   (collect-min (var n) . more))
-  ((collect-min (var n) elt)
+  ((collect-min (var) elt)
    (collecting (var)
-     n +inf.0
+     (n) +inf.0
      (if (eqv? n +inf.0) elt (min elt n))
      n)))
 
 (define-named-control-clause collect-max ()
-  ((collect-max (var) . more)
-   (collect-max (var n) . more))
-  ((collect-max (var n) elt)
+  ((collect-max (var) elt)
    (collecting (var)
-     n -inf.0
+     (n) -inf.0
      (if (eqv? n -inf.0) elt (max elt n))
      n)))
 
@@ -1163,70 +1058,56 @@
 ; to folding and follows the SRFI-1 fold argument order: (kons item accumulator).
 
 (define-named-control-clause collect-any? ()
-  ((collect-any? (var) . more)
-   (collect-any? (var found?) . more))
-  ((collect-any? (var found?) elt)
+  ((collect-any? (var) elt)
    (collecting (var)
-     found? #f
+     (found?) #f
      found?
      (if elt #t #f)
      found?)))
 
 (define-named-control-clause collect-or ()
-  ((collect-or (var) . more)
-   (collect-or (var result) . more))
-  ((collect-or (var result) elt)
+  ((collect-or (var) elt)
    (collecting (var)
-     result #f
+     (result) #f
      result
      (or result elt)
      result)))
 
 (define-named-control-clause collect-every? ()
-  ((collect-every? (var) . more)
-   (collect-every? (var all?) . more))
-  ((collect-every? (var all?) elt)
+  ((collect-every? (var) elt)
    (collecting (var)
-     all? #t
+     (all?) #t
      (not all?)
      (if (and all? elt) #t #f)
      all?)))
 
 (define-named-control-clause collect-and ()
-  ((collect-and (var) . more)
-   (collect-and (var result) . more))
-  ((collect-and (var result) elt)
+  ((collect-and (var) elt)
    (collecting (var)
-     result #t
+     (result) #t
      (not result)
      (and result elt)
      result)))
 
 (define-named-control-clause collect-first ()
-  ((collect-first (var) . more)
-   (collect-first (var state) . more))
-  ((collect-first (var state) elt default)
+  ((collect-first (var) elt default)
    (collecting (var)
-     state #f
+     (state) #f
      (pair? state)
      (cons #t elt)
      (if (pair? state) (cdr state) default))))
 
 (define-named-control-clause collect-last ()
-  ((collect-last (var) . more)
-   (collect-last (var state) . more))
-  ((collect-last (var state) elt default)
+  ((collect-last (var) elt default)
    (collecting (var)
-     state #f
+     (state) #f
      (cons #t elt)
      (if (pair? state) (cdr state) default))))
 
 (define-named-control-clause collect-fold ()
-  ((collect-fold (var) . more)
-   (collect-fold (var acc) . more))
-  ((collect-fold (var acc) kons seed elt)
+  ((collect-fold (var) kons seed elt)
    (collecting (var)
-     acc seed
+     (acc) seed
      #f
      (kons elt acc)
      acc)))
@@ -1234,12 +1115,10 @@
 ; Invoke an SRFI 158-style accumulator for each item, then send the R7RS EOF
 ; object once on loop exit and use the accumulator's returned final state.
 (define-named-control-clause collect-accumulator ()
-  ((collect-accumulator (var) . more)
-   (collect-accumulator (var step-state) . more))
-  ((collect-accumulator (var step-state) accumulator elt)
+  ((collect-accumulator (var) accumulator elt)
    (collecting (var)
      ((sink) (values accumulator))
-     step-state #f
+     (step-state) #f
      #f
      (begin (sink elt) step-state)
      (sink (eof-object)))))
@@ -1256,7 +1135,7 @@
 ; anding
 
 (define-syntax iter*
-  (syntax-rules (begin iter let for enumerating unfolding)
+  (syntax-rules (begin iter let for enumerating unfolding when unless)
     ; An iter* needs at least one driver clause and a collector clause, so
     ; the empty form is a syntax error rather than an unspecified value.
     ((iter*) (%syntax-error "iter* requires a driver clause and a collector clause"))
@@ -1264,6 +1143,10 @@
     ; saying so beats the report from treating it as one -- forgetting the
     ; collector is the likeliest way to arrive here.  These come before the
     ; one-clause rule below, which hands a lone clause to iter.
+    ((iter* clause ... (when . args))
+     (%syntax-error "a control clause cannot be the final clause; end with a collector clause"))
+    ((iter* clause ... (unless . args))
+     (%syntax-error "a control clause cannot be the final clause; end with a collector clause"))
     ((iter* clause ... (for . args))
      (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
     ((iter* clause ... (enumerating . args))
@@ -1297,7 +1180,7 @@
      (let ((var init)) (iter* clause . clauses)))
     ((iter* clause0 clause ... (last-cname . last-cargs)) 
      ; last clause is abbreviated, so we have to add a fresh return variable evar
-     (last-cname %as-ncc ((evar) . last-cargs) %iter* #f #f (clause0 clause ...)))))
+     (last-cname %as-ncc ((evar) . last-cargs) %iter* #f (clause0 clause ...)))))
 
 ; An iter clause is one driver at its position in iter*. The generic clause
 ; path lowers it by splicing its drivers into one iterate call, so they advance
@@ -1316,44 +1199,53 @@
 ; the names it binds (%iter*-gather), and then builds the nest (%iter*-build).
 (define-syntax %iter*
   (syntax-rules (values)
-    ((%iter* #f #f ((ov ...) oinit) ((vr ...) init) test (() (values)) (sname step)
+    ((%iter* #f ((ov ...) oinit) ((vr ...) init) test (() (values)) (sname step)
              ((evar) einit) () (clause . clauses))
-     (%iter*-gather (ov ... vr ... evar sname) (clause . clauses)
-       (((ov ...) oinit) ((vr ...) init) test (sname step) ((evar) einit))
-       ((clause . clauses))))
-    ((%iter* phase mode o l t i s e c res clauses)
-     (error "unexpected clause types in iter*"))))
+     (%iter*-gather ((clause . clauses))
+       (ov ... vr ... evar sname)
+       (clause . clauses)
+       (((ov ...) oinit) ((vr ...) init) test (sname step) ((evar) einit))))
+    ((_ . args)
+     (%syntax-error "the final clause of an iter* form must be a collector clause"))))
 
-; Walk the driver clauses, collecting names. REM is a list of clause lists still to visit:
-; a driver's continuation pushes its own remaining clauses onto it, and an iter group pushes its
+; Walk the driver clauses, collecting names. The clause lists still to visit lead, so
+; that a clause which binds nothing passes the names, the original clauses and the
+; collector's fields along as one tail. REM is a list of clause lists: a driver's
+; continuation pushes its own remaining clauses onto it, and an iter group pushes its
 ; members, so no list is ever spliced. Controls bind nothing, except let.
 (define-syntax %iter*-gather
   (syntax-rules (while until finish-if when unless cond begin let iter)
-    ((_ (n ...) orig build ()) (%iter*-build (n ...) orig build))
-    ((_ (n ...) orig build (() . ls)) (%iter*-gather (n ...) orig build ls))
-    ((_ (n ...) orig build (((while . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((until . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((finish-if . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((when . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((unless . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((cond . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((begin . x) . cs) . ls)) (%iter*-gather (n ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((let (var init) (var2 init2) ...) . cs) . ls))
-     (%iter*-gather (n ... var var2 ...) orig build (cs . ls)))
-    ((_ (n ...) orig build (((let var init) . cs) . ls))
-     (%iter*-gather (n ... var) orig build (cs . ls)))
+    ((_ () . rest) (%iter*-build . rest))
+    ((_ (() . ls) . rest) (%iter*-gather ls . rest))
+    ((_ (((while . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((until . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((finish-if . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((when . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((unless . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((cond . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((begin . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((let (var init) (var2 init2) ...) . cs) . ls) (n ...) . rest)
+     (%iter*-gather (cs . ls) (n ... var var2 ...) . rest))
+    ((_ (((let var init) . cs) . ls) (n ...) . rest)
+     (%iter*-gather (cs . ls) (n ... var) . rest))
     ; An iter group contributes its members as drivers, before the rest.
-    ((_ (n ...) orig build (((iter . ms) . cs) . ls))
-     (%iter*-gather (n ...) orig build (ms cs . ls)))
-    ((_ (n ...) orig build (((cname arg ...) . cs) . ls))
-     (cname %as-ncc (arg ...) %iter*-gather-next #f #f (n ...) orig build (cs . ls)))))
+    ((_ (((iter . ms) . cs) . ls) . rest) (%iter*-gather (ms cs . ls) . rest))
+    ((_ (((cname arg ...) . cs) . ls) . rest)
+     (cname %as-ncc (arg ...) %iter*-gather-next #f (cs . ls) . rest))
+    ((_ ((clause . cs) . ls) . rest)
+     (%syntax-error "not an iter* clause" clause))))
 
-; Continuation of a driver clause expanded for its names only.
+; Continuation of a clause expanded for its names only: either the clause it rewrote
+; to, which is looked at again, or the fields of a driver, whose names are taken.
 (define-syntax %iter*-gather-next
   (syntax-rules ()
-    ((_ phase mode ((ov ...) oinit) ((vr ...) init) test ((iv ...) iinit) (sname step)
-        ((ev ...) einit) () (n ...) orig build rem)
-     (%iter*-gather (n ... ov ... vr ... iv ... ev ... sname) orig build rem))))
+    ((_ clause (cs . ls) names orig build)
+     (%iter*-gather ((clause . cs) . ls) names orig build))
+    ((_ phase ((ov ...) oinit) ((vr ...) init) test ((iv ...) iinit) (sname step)
+        ((ev ...) einit) () rem (n ...) orig build)
+     (%iter*-gather rem (n ... ov ... vr ... iv ... ev ... sname) orig build))
+    ((_ . args)
+     (%syntax-error "invalid clause in iter*"))))
 
 ; Build the nest. The collector's initializers are checked against all names.
 (define-syntax %iter*-build
@@ -1363,54 +1255,77 @@
      (iterate loop
        (clause (iterating (ov ...) (%scope-init (n ...) oinit)
                  (vr ...) (%scope-init (n ...) init)
-                 test () (values) sname (values vr ...) evar einit))
+                 test () (values) sname (values vr ...) (evar) einit))
        => evar
-       (%iter*-next loop (vr ...) sname step clauses einit einit)))))
+       (%iter*-next clauses loop einit einit (vr ...) sname step)))))
 
+; (%iter*-next CLAUSES LOOP EXIT FINISH VARS SNAME STEP): the clauses still to
+; nest lead, and each rule names only what its own expansion uses.
 (define-syntax %iter*-next
-  (syntax-rules (values while until finish-if when unless cond => for begin let)
-    ((%iter*-next loop vars sname step () exit finish)
+  (syntax-rules (values while until finish-if when unless cond => for begin let iter)
+    ((%iter*-next () loop exit finish vars sname step)
      (loop (sname step)))
     ; A termination control exits the current driver. At the outermost level,
     ; EXIT is the collector's result; in a nested driver it resumes the parent.
-    ((%iter*-next loop vars sname step ((while exp) . clauses) exit finish)
-     (if (not exp) exit (%iter*-next loop vars sname step clauses exit finish)))
-    ((%iter*-next loop vars sname step ((until exp) . clauses) exit finish)
-     (if exp exit (%iter*-next loop vars sname step clauses exit finish)))
+    ((%iter*-next ((while exp) . clauses) loop exit . rest)
+     (if (not exp) exit (%iter*-next clauses loop exit . rest)))
+    ((%iter*-next ((until exp) . clauses) loop exit . rest)
+     (if exp exit (%iter*-next clauses loop exit . rest)))
     ; FINISH remains the whole-form result expression through every level.
-    ((%iter*-next loop vars sname step ((finish-if exp) . clauses) exit finish)
-     (if exp finish (%iter*-next loop vars sname step clauses exit finish)))
+    ((%iter*-next ((finish-if exp) . clauses) loop exit finish . rest)
+     (if exp finish (%iter*-next clauses loop exit finish . rest)))
     ; (finish-if test expr) exits the whole form with expr's value, without finalizing the collector.
-    ((%iter*-next loop vars sname step ((finish-if exp result) . clauses) exit finish)
-     (if exp result (%iter*-next loop vars sname step clauses exit finish)))
-    ((%iter*-next loop vars sname step ((cond . args) . clauses) exit finish)
+    ((%iter*-next ((finish-if exp result) . clauses) . rest)
+     (if exp result (%iter*-next clauses . rest)))
+    ((%iter*-next ((cond . args) . clauses) . rest)
      (%syntax-error "cond is not an iter clause; use (finish-if test) or (finish-if test expr)"))
-    ((%iter*-next loop vars sname step ((when exp) . clauses) exit finish)
-     (if (not exp) (loop) (%iter*-next loop vars sname step clauses exit finish)))
-    ((%iter*-next loop vars sname step ((unless exp) . clauses) exit finish)
-     (if exp (loop) (%iter*-next loop vars sname step clauses exit finish)))
+    ((%iter*-next ((when exp) . clauses) loop . rest)
+     (if (not exp) (loop) (%iter*-next clauses loop . rest)))
+    ((%iter*-next ((unless exp) . clauses) loop . rest)
+     (if exp (loop) (%iter*-next clauses loop . rest)))
     ; Evaluate effect expressions in order, then continue at the next clause.
-    ((%iter*-next loop vars sname step ((begin expr ...) . clauses) exit finish)
+    ((%iter*-next ((begin expr ...) . clauses) . rest)
      (begin expr ...
-       (%iter*-next loop vars sname step clauses exit finish)))
+       (%iter*-next clauses . rest)))
     ; Flattened let bindings scope over the remaining iter* clauses.
-    ((%iter*-next loop vars sname step ((let (var init) (var2 init2) ...) . clauses) exit finish)
+    ((%iter*-next ((let (var init) (var2 init2) ...) . clauses) . rest)
      (let ((var init) (var2 init2) ...)
-       (%iter*-next loop vars sname step clauses exit finish)))
-    ((%iter*-next loop vars sname step ((let var init) . clauses) exit finish)
+       (%iter*-next clauses . rest)))
+    ((%iter*-next ((let var init) . clauses) . rest)
      (let ((var init))
-       (%iter*-next loop vars sname step clauses exit finish)))
-    ((%iter*-next loop vars sname step ((let . args) . clauses) exit finish)
+       (%iter*-next clauses . rest)))
+    ((%iter*-next ((let . args) . clauses) . rest)
      (%syntax-error "invalid let clause in iter*"))
-    ; expect another regular driver clause ahead
-    ; TODO: expand next clause manually so that 'prog' clauses
-    ; can be handled here, instead of giving them to 'iterate'.
-    ; also, make sure those given to 'iterate' look like scanners!
-    ((%iter*-next loop vars sname step (clause . clauses) exit finish)
-     (iterate loop1 (clause (with vars (values . vars) sname1))
+    ; An iter group is one driver at this level.
+    ((%iter*-next ((iter . ms) . clauses) loop exit finish vars sname step)
+     (iterate loop1 ((iter . ms) (iterating () (values) vars (values . vars)
+                                   #f () (values) sname1 (values . vars) () (values)))
        ; explicitly rebind the parent's last step w/current vars
        => (loop => (values . vars))
-       (%iter*-next loop1 vars sname1 step clauses (loop => (values . vars)) finish)))))
+       (%iter*-next clauses loop1 (loop => (values . vars)) finish vars sname1 step)))
+    ; Any other clause answers for itself: a clause defined with one of the
+    ; define-iter-...-clause forms rewrites to another clause, which comes back
+    ; here, and a driver primitive answers with its skeleton fields.
+    ((%iter*-next ((cname arg ...) . clauses) . rest)
+     (cname %as-ncc (arg ...) %iter*-rewrite #f clauses . rest))
+    ((%iter*-next (clause . clauses) . rest)
+     (%syntax-error "not an iter* clause" clause))))
+
+; Continuation of a clause expanded by the nesting walk: either the clause it
+; rewrote to, which is looked at again, or the fields of a driver, which open a
+; new nesting level with the parent's step rebound inside it.
+(define-syntax %iter*-rewrite
+  (syntax-rules ()
+    ((_ clause clauses loop exit finish vars sname step)
+     (%iter*-next (clause . clauses) loop exit finish vars sname step))
+    ((_ phase o l t i s e c clauses loop exit finish vars sname step)
+     (%iterate #f
+       ((iterating () (values) vars (values . vars)
+          #f () (values) sname1 (values . vars) () (values)))
+       loop1 ((o l t i s e)) c
+       (loop => (values . vars))
+       (let () (%iter*-next clauses loop1 (loop => (values . vars)) finish
+                 vars sname1 step))))))
 
     ;; define-iter-control-clause: public name for define-named-control-clause, used for
     ;; control clauses (they bind nothing and do not collect).

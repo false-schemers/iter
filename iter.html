@@ -543,7 +543,9 @@
 <p>
   In <code>iter</code>, all peer drivers are initialized before the first pass. Driver
   initializers are peers; Scheme's ordinary rules for the evaluation of parallel bindings apply, so an initializer does not see the iteration variables of its peers, and their relative evaluation order is not specified (cf. <code>let</code> scope).
-  On each pass, the drivers advance in lockstep and bind their iteration variables to current values. The loop terminates when any driver is exhausted. Thus, when the drivers enumerate
+  On each pass, the drivers advance in lockstep and bind their iteration variables to current
+  values; the order in which they advance within one pass is not specified, as with the arguments
+  of a call. The loop terminates when any driver is exhausted. Thus, when the drivers enumerate
   finite sequences, the number of passes is the length of the shortest sequence. 
 </p>
 
@@ -597,9 +599,9 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  In <code>iter*</code>, clause order determines nesting and the point at which expressions are
-  evaluated. Each driver initializer is evaluated when that driver is entered. A
-  <code>begin</code> control evaluates its expressions in order each time control reaches it, and then continues with the remaining clauses. A
+  In <code>iter*</code>, clause order determines nesting. A
+  <code>begin</code> control evaluates its expressions in order each time control reaches it, 
+  and then continues with the remaining clauses. A
   <code>let</code> clause evaluates its initializers when reached, using the bindings in scope
   at that position; as in Scheme's ordinary parallel <code>let</code>, the bindings introduced
   by one clause are not visible in its own initializer expressions. Peer drivers inside an
@@ -608,11 +610,8 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  Enumerator source, bound, procedure, and seed expressions are evaluated once per driver entry
-  unless an enumerator's description states otherwise. A nested <code>iter*</code> driver is
-  re-entered for each relevant outer iteration, so its expressions are evaluated again on each
-  such entry. Expressions in a collector clause are evaluated once for each candidate that survives
-  enumeration and controls and reaches the collector.
+  A nested driver is entered afresh for each pass of the clauses above it, so the arguments of
+  its clause are evaluated again on every entry.
 </p>
 
 <h4>Early termination and normal completion</h4>
@@ -622,7 +621,9 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   innermost enclosing driver or iter clause when their continuation condition fails.
   The enclosing traversal then continues with the current collector state; a local exit
   neither reinitializes nor finalizes the collector. A true <code>finish-if</code> test
-  ends the whole form and returns the collector's result. A true two-argument <code>finish-if</code> test returns the value of its expression immediately, bypassing the remaining forms and the collector's normal result; that candidate does not reach the collector. A filtering control skips the
+  ends the whole form and returns the collector's result. A true two-argument <code>finish-if</code> 
+  test returns the value of its expression immediately, bypassing the remaining forms and the 
+  collector's normal result; that candidate does not reach the collector. A filtering control skips the
   remaining forms for the current value of its enclosing
   driver, then continues that traversal. Exhaustion of a nested driver ends
   only that nested traversal, after which its enclosing traversal continues.
@@ -632,18 +633,45 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   the triggering candidate; <code>until</code> is not a post-body test.
 </p>
 
-<h4 id="scope">Scope</h4>
+<h4 id="scope">Scope and effects</h4>
 
 <p>
-  In any expression in the scope of driver clauses, each name bound by a driver refers either to that driver's binding or the expression is rejected. It never refers to an outer binding of the same name. Iteration state variables can be used everywhere in that scope, including on exit. Per-item variables can be used only while the driver has not finished.
+  In any expression in the scope of driver clauses, each name bound by a driver refers to that
+  driver's binding. Not every expression in that scope, however, may refer to every one of those
+  names. A name bound to an item of a sequence, for example, cannot be used once the sequence is
+  exhausted, because there is no longer an item for it to denote; and an expression that belongs
+  to the form as a whole, such as a collector's initial value, can refer to no iteration variable
+  at all. Such a limitation is a static property of the code, and it is enforced at expand time:
+  a syntax error is reported if it is not satisfied. An argument limited in this way is called
+  access-restricted, and the clause that takes it says so.
 </p>
 
 <p>
-  Expressions run at different times. Driver initializers run once, when their driver is entered, and collector initial values run once, before iteration begins. For each candidate, the stop test, the per-item bindings, the controls, the collector update, and the step expression are evaluated. When a driver finishes, its exit expressions run once; these are the result and default expressions of collectors. Per-item variables have no value on exit, so an exit expression cannot refer to them. Collector initial values are evaluated before any candidate, so they cannot refer to any iteration variable.
+  A similar situation arises with side effects: for some arguments it is not clear how many times
+  the expression will be evaluated, or how its effects are staged against the other effects of
+  the code. Wherever that ambiguity exists, the argument is restricted to expressions that cannot
+  cause an effect: a variable, a constant, or a lambda expression. This limitation is also
+  enforced at expand time. An argument limited in this way is called form-restricted, and the
+  clause that takes it says so.
 </p>
 
 <p>
-  Driver initializers follow <code>let</code> scope, and <code>let*</code> scope in <code>iter*</code>. The initializer of a driver, which is evaluated once when the driver is entered, can see outside values of the names that driver will eventually bind, and it cannot see the values of those names bound by its own iteration. In <code>iter</code>, the same holds for the names of its peer drivers, which are bound in parallel. In <code>iter*</code>, a later driver's initializer sees the names bound by earlier drivers, and a <code>let</code> clause's initializer sees the names bound by earlier clauses. The clause descriptions below state which other expressions cannot see iteration state variables or per-item variables.
+  The effect of these restrictions is to let the related parts of a clause, such as an
+  initializer, a step expression and a result form, stay together, while leaving the surrounding
+  form free to put them where the control flow needs them. The rules are local, few in number,
+  and statically enforced; the forms look right, do what is expected, and expand into efficient
+  code.
+</p>
+
+<p>
+  The general scope rules closely follow those of <code>let</code> and <code>let*</code>.
+  Driver initializers follow <code>let</code> scope, and <code>let*</code> scope in <code>iter*</code>. 
+  A driver's initializer can see outside values of the names that driver will eventually bind, 
+  and it cannot see the values of those names bound by its own iteration. 
+  In <code>iter</code>, the same holds for the names of its peer drivers, which are bound together. 
+  In <code>iter*</code>, a later driver's initializer sees the names bound by earlier drivers, 
+  and a <code>let</code> clause's initializer sees the names bound by earlier clauses. 
+  The clause descriptions below state which other expressions are access- or form-restricted.
 </p>
 
 <h4>Name conflicts</h4>
@@ -684,7 +712,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  The arguments of a driver clause are initializers, evaluated when the driver is entered. They follow <code>let</code> scope, or <code>let*</code> scope in <code>iter*</code>, as described under <a href="#scope">Scope</a>: they see outside values of the names the driver will bind, not its own iteration values. In <code>iter*</code>, they can also see the variables of earlier clauses.
+  The arguments of a driver clause are initializers, evaluated when the driver is entered. They follow <code>let</code> scope, or <code>let*</code> scope in <code>iter*</code>, as described under <a href="#scope">Scope and effects</a>: they see outside values of the names the driver will bind, not its own iteration values. In <code>iter*</code>, they can also see the variables of earlier clauses.
 </p>
 
 <p class="entry"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> <b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>)</code><span class="category">driver clause</span><br/>
@@ -830,13 +858,13 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <p class="entry"><code>(<b>iter</b> </code>⟨<i>driver clause&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">driver clause</span></p>
 <p>
-  Groups one or more driver clauses and is itself a driver clause. Each member is processed by the
-  ordinary clause protocol, in order, at the group's nesting level, so a member may be any driver
-  clause: <code>for</code>, <code>enumerating</code>, <code>unfolding</code>, a driver clause defined with
-  <code>define-iter-driver-clause</code>, or a nested <code>iter</code> clause. Membership is decided by what
-  a clause does, not by its surface name. After each member, the form must still be at driver level.
-  A control clause, a collector clause, a <code>let</code> clause, a begin control, or an empty group
-  is a syntax error.
+  Groups one or more driver clauses and is itself a driver clause. Its members are taken in order
+  at the group's nesting level, and a member may be any driver clause: <code>for</code>,
+  <code>enumerating</code>, <code>unfolding</code>, a driver clause defined with
+  <code>define-iter-driver-clause</code>, or a nested <code>iter</code> clause. Membership is decided
+  by what a clause does, not by its surface name. Every member must be a driver clause: a control
+  clause, a collector clause, a <code>let</code> clause, a begin control, or an empty group is a
+  syntax error.
 </p>
 <p>
   In <code>iter</code>, the members are spliced in at the position of the group. They act as peer
@@ -862,7 +890,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  Control expressions are evaluated for the current candidate, so they can refer to the iteration state variables and per-item variables of the drivers in scope. For example, a <code>while</code> test can refer to a per-item variable, the test of a <code>finish-if</code> clause can refer to an iteration state variable, and the value expression of a two-argument <code>finish-if</code> can refer to a per-item variable. None of these expressions is an initializer.
+  Control expressions are evaluated for the current candidate, so they can refer to the iteration state variables and per-item variables of the drivers in scope. For example, a <code>while</code> test can refer to a per-item variable, the test of a <code>finish-if</code> clause can refer to an iteration state variable, and the value expression of a two-argument <code>finish-if</code> can refer to a per-item variable. No control expression is restricted.
 </p>
 
 <p><small>
@@ -935,7 +963,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   the remaining forms for the current pass of the group, and the group then advances. A true two-argument <code>finish-if</code> returns from the whole iteration form with the value of its expression; the one-argument <code>finish-if</code> ends the whole form with its normal result. In <code>iter*</code>,
   <code>while</code> and <code>until</code> terminate only the innermost enclosing driver or
   iter clause. Intervening filters, <code>begin</code> controls, and <code>let</code> clauses
-  do not introduce a driver level.
+  do not introduce a nesting level.
 </p>
 
 <p>
@@ -955,7 +983,9 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  Collector expressions are evaluated once for each candidate that reaches the collector, so they can refer to the iteration state variables and per-item variables of the drivers in scope. The clause descriptions below state the exceptions: a collector's initial values are evaluated once, before iteration begins, and an exit expression cannot refer to per-item variables.
+  Collector expressions are evaluated once for each candidate that reaches the collector, so they can refer to the iteration state variables and per-item variables of the drivers in scope. 
+  The clause descriptions below state the exceptions: a collector's initial value and its exit
+  expressions are restricted as described under <a href="#scope">Scope and effects</a>.
 </p>
 
 <p class="entry"><code>(<b>collect</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
@@ -1039,14 +1069,19 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <p class="entry"><code>(<b>collect-fold</b> </code>⟨<i>kons&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
-  A left fold in encounter order. For each candidate, ⟨<i>kons&hairsp;</i>⟩ is evaluated and applied to the candidate and the current accumulator, and the value it returns becomes the next accumulator. Because ⟨<i>kons&hairsp;</i>⟩ is evaluated for each candidate, it can refer to iteration state variables and per-item variables. ⟨<i>seed&hairsp;</i>⟩ is evaluated once, before iteration begins. It must be a variable, a constant, a lambda expression, or a values form of these, and it cannot refer to any iteration variable; compute any other seed outside the form. If no value reaches the collector, the value of ⟨<i>seed&hairsp;</i>⟩ is returned. For example,
-  <code>(collect-fold cons '() x)</code> returns the values in reverse encounter order.
+  A left fold in encounter order. For each candidate, ⟨<i>kons&hairsp;</i>⟩ is evaluated and applied to the candidate and the current 
+  accumulator, and the value it returns becomes the next accumulator. The ⟨<i>seed&hairsp;</i>⟩ expression is form-restricted:
+  it must be a variable, a constant, or a lambda expression, and it cannot refer to any iteration variable; compute any other seed
+  outside the form and refer to it by name. If no value reaches the collector, the value of ⟨<i>seed&hairsp;</i>⟩ is returned. 
+  For example, <code>(collect-fold cons '() x)</code> returns the values in reverse encounter order.
 </p>
 
 <p class="entry"><code>(<b>collect-accumulator</b> </code>⟨<i>accumulator&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   ⟨<i>accumulator&hairsp;</i>⟩ evaluates to a one-argument procedure that receives each item;
-  the values returned by these calls are ignored. The accumulator is evaluated once, before iteration begins, so it must be a variable, a constant, a lambda expression, or a values form of these, and it cannot refer to any iteration variable. An accumulator made by a procedure call must be created outside the form, as in the example below. On normal completion the procedure is called
+  the values returned by these calls are ignored. The accumulator is form-restricted: it must be a variable or a lambda
+  expression, and it cannot refer to any iteration variable. An accumulator made by a procedure call must be created outside the form, 
+  as in the example below. On normal completion the procedure is called
   once with the object returned by <code>(eof-object)</code>, and the value of that call is the
   collector result. This follows the accumulator protocol of SRFI 158
   [<a href="#ref-10">10</a>]. An early return by a two-argument <code>finish-if</code> is not normal completion and
@@ -1070,12 +1105,13 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 <p class="entry"><code>(<b>collect-first</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the first value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩. Stops
-  after the first value. The default is evaluated on exit: it can refer to iteration state variables, which hold the final state, but a reference to a per-item variable is rejected.
+  after the first value. The default is access-restricted: it cannot refer to per-item variables.
 </p>
 
 <p class="entry"><code>(<b>collect-last</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
-  Returns the last value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩. The default is evaluated on exit and may refer to iteration state variables, but not to per-item variables.
+  Returns the last value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩. The default
+  is access-restricted: it cannot refer to per-item variables.
 </p>
 
 <p class="entry"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">collector clause</span></p>
@@ -1116,7 +1152,7 @@ Generator/Accumulator conventions.
   iteration, so they may be used wherever a name from outside the form may be used, including in
   a collector's initial value. A <code>let</code> clause that follows a driver binds a name anew
   on each pass of that driver, and such a name may not be used in a collector's initial value,
-  as described under <a href="#scope">Scope</a>.
+  as described under <a href="#scope">Scope and effects</a>.
 </p>
 
 
@@ -1136,26 +1172,25 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>item variables&hairsp;</i>⟩<code> </code>⟨<i>item initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step label&hairsp;</i>⟩<code> </code>⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
 
 <p>
   Describes a driver with explicit outer state, iteration state, stop test, item bindings, and
   step expression. Each of ⟨<i>outer variables&hairsp;</i>⟩, ⟨<i>state variables&hairsp;</i>⟩,
   and ⟨<i>item variables&hairsp;</i>⟩ is one identifier or a parenthesized list of identifiers,
   and the corresponding initializer is an expression returning as many values as there are
-  identifiers; ⟨<i>step label&hairsp;</i>⟩ is an identifier. ⟨<i>outer initializer&hairsp;</i>⟩
-  establishes values at driver entry. ⟨<i>state initializer&hairsp;</i>⟩ establishes the loop
-  state. Before each pass, ⟨<i>stop test&hairsp;</i>⟩ is evaluated; if it is true, the driver is
-  exhausted. Otherwise ⟨<i>item initializer&hairsp;</i>⟩ establishes the item bindings.
-  ⟨<i>step expression&hairsp;</i>⟩ computes the next state when the loop continues.
-  ⟨<i>step label&hairsp;</i>⟩ names this update so that a control clause can choose which updates to perform when it continues a traversal.
+  identifiers. ⟨<i>outer initializer&hairsp;</i>⟩ establishes values at driver entry, and
+  ⟨<i>state initializer&hairsp;</i>⟩ the initial iteration state. Before each pass,
+  ⟨<i>stop test&hairsp;</i>⟩ is evaluated; if it is true, the driver is exhausted. Otherwise
+  ⟨<i>item initializer&hairsp;</i>⟩ establishes the item bindings, and
+  ⟨<i>step expression&hairsp;</i>⟩ computes the next iteration state when the traversal continues.
 </p>
 
 <p>
-  Scope: the outer and state initializers are evaluated at driver entry and refer to outer bindings, not to this driver's variables. The stop test can refer to iteration state variables but not to per-item variables, and the item initializer cannot refer to per-item variables either. The step expression can refer to both iteration state variables and per-item variables.
+  The outer and state initializers refer to outer bindings, not to this driver's variables. The
+  stop test and the item initializer are access-restricted: they can refer to the iteration state
+  variables but not to the per-item variables. The step expression can refer to both.
 </p>
-
-
 <p class="entry"><code>(<b>unfolding</b> (</code>⟨<i>state&hairsp;</i>⟩<code>) </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">driver clause</span><br/>
                  <code>(<b>unfolding</b> (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">driver clause</span></p>
 
@@ -1167,8 +1202,8 @@ This way only the names supplied by the user need to be distinct, which is easie
   pass to produce the next seed. In the two-binding form, ⟨<i>initializer&hairsp;</i>⟩ returns
   the seed, a stop predicate, a get-item procedure, and a successor. On a continuing pass, the get-item procedure is
   applied to the current seed to produce the item bound to ⟨<i>item&hairsp;</i>⟩, and the
-  current seed is bound to ⟨<i>state&hairsp;</i>⟩. In both forms, the procedures are obtained at
-  initialization, not reconstructed for every item. Because they are created by the initializer, these procedures refer to outer bindings for any names other than their own parameters; they cannot refer to the driver's iteration variables.
+  current seed is bound to ⟨<i>state&hairsp;</i>⟩. The initializer has the scope of a driver
+  initializer, so the procedures it returns cannot refer to this driver's own variables.
 </p>
 
 <pre><code>(iter (unfolding (item seed)
@@ -1185,7 +1220,18 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code> </code>⟨<i>result expression&hairsp;</i>⟩<code>)</code></p>
 
 <p>
-  Specifies an accumulator state, an update, and a result expression. ⟨<i>state variables&hairsp;</i>⟩ is one identifier or a parenthesized list of identifiers. ⟨<i>state initializer&hairsp;</i>⟩ is evaluated once, before iteration begins. It must be a variable, a constant, a lambda expression, or a values form of these, and it cannot refer to any iteration variable; compute any other initial value outside the form. The resulting state persists across the traversal, including nested <code>iter*</code> iterations. ⟨<i>step expression&hairsp;</i>⟩ returns the next values of the iteration state variables on each pass that reaches the collector, and it can refer to iteration state variables and per-item variables. ⟨<i>result expression&hairsp;</i>⟩ is evaluated on normal termination, using the final state, and supplies the result of the surrounding iteration form. It can refer to iteration state variables but not to per-item variables. The surrounding <code>iter</code> or <code>iter*</code> form supplies the name of the result, so you do not write one.
+  Specifies an accumulator state, an update, and a result expression.
+  ⟨<i>state variables&hairsp;</i>⟩ is one identifier or a parenthesized list of identifiers.
+  ⟨<i>state initializer&hairsp;</i>⟩ is form-restricted: it must be a variable, a constant, a
+  lambda expression, or a <code>values</code> form of these, and it cannot refer to any iteration
+  variable; compute any other initial value outside the form and refer to it by name. The state
+  persists across the traversal, including the nested traversals of an <code>iter*</code> form.
+  ⟨<i>step expression&hairsp;</i>⟩ returns the next values of the state variables on each pass
+  that reaches the collector, and it can refer to the state variables and to per-item variables.
+  ⟨<i>result expression&hairsp;</i>⟩ supplies the result of the surrounding iteration form; it is
+  access-restricted: it can refer to the state variables but not to per-item variables. The
+  surrounding <code>iter</code> or <code>iter*</code> form supplies the name of the result, so
+  you do not write one.
 </p>
 
 <pre><code>(iter (for x in-list '(1 2 3))
@@ -1194,20 +1240,17 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p class="entry"><code>(<b>folding</b> </code><span class="category">collector clause</span><br/> 
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variable&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step label&hairsp;</i>⟩<code> </code>⟨<i>step expression&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>result variable&hairsp;</i>⟩<sup>?</sup><code>)</code></p>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
 
 <p>
-  A one-state simplification of <code>collecting</code> that returns the final state. The first
-  form is used as the terminal collector of <code>iter</code> or <code>iter*</code>. The second
-  names the result binding for a lower-level clause expansion. On normal termination, the final
-  state, or the initial state if no item reaches the collector, is returned.
+  A one-state simplification of <code>collecting</code> whose state variable is also its result.
+  It returns the final state, or the initial state if no item reaches the collector.
+  ⟨<i>state initializer&hairsp;</i>⟩ is form-restricted, as in <code>collecting</code>.
 </p>
 
 <pre><code>(iter (for x in-list '(1 2 3))
-      (folding total 0 total (+ total x)))
+      (folding total 0 (+ total x)))
   &rArr; 6</code></pre>
-
 
 <h3 id="advanced">Advanced examples</h3>
 
@@ -1545,11 +1588,6 @@ This way only the names supplied by the user need to be distinct, which is easie
   <code>iter-test-r6rs.sps</code>, imports <code>(rnrs)</code>, <code>(rnrs eval)</code>, and <code>(iter)</code>. The library has been tested on Chez Scheme and on Guile in R6RS mode.
 </p>
 
-<p>
-  The implementations use an internal syntax helper named <code>iterating</code> to assemble the
-  iteration skeleton. It is not exported and is not part of this specification.
-</p>
-
 <h2 id="acknowledgements">Acknowledgements</h2>
 
 <p>
@@ -1622,6 +1660,6 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <hr>
-<address>Editor: <a href="/cdn-cgi/l/email-protection#b8cbcaded195dddcd1ccd7cacb93d9cc93cbcaded193dcd7cc93cbdbd0ddd5ddcacb93dcd7cc93d7cadf">Arthur A. Gleckler</a></address>
-  <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a4a464331ab84265',t:'MTc5MTk1NzkxNg=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a4a4cb88bb1f8456',t:'MTc5MTk2MjE0OQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a4a8107ccb8923ce',t:'MTc5MTk5NjQzMA=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a4aa2f44bc0e375e',t:'MTc5MjAxODY2Mw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a4b060874f4ac99b',t:'MTc5MjA4MzU5NQ=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<address>Editor: ???</address>
+</body>
 </html>

@@ -85,19 +85,6 @@
   (iter (for i up-from 0 5)
     (begin 'finished)))
 
-;; The exported for syntax is both a clause and a standalone iteration form.
-(test '(a b c)
-  (let ((seen '()))
-    (for ((x in-list '(a b c)))
-      (set! seen (cons x seen)))
-    (reverse seen)))
-(test '(a b c)
-  (for (x in-list '(a b c))
-       (collect x)))
-(test 3
-  (for next ((x in-list '(1 2 3)))
-    (if (< x 3) (next) x)))
-
 ;; define-iter-driver-clause defines a driver. The optional else => handler
 ;; gives a clause a standalone form.
 ;; The custom clause delegates to in-unfold.
@@ -224,14 +211,14 @@
   (iter (enumerating () (values)
                      n 0 (>= n 4)
                      item n
-                     n (+ n 1))
+                     (+ n 1))
         (collect item)))
 (test 6
   (iter (for x in-list '(1 2 3))
         (collecting total 0 (+ total x) total)))
 (test 6
   (iter (for x in-list '(1 2 3))
-        (folding total 0 total (+ total x))))
+        (folding total 0 (+ total x))))
 (test 2 (iter (for i up-from 0 3) (begin i)))
 (test 'completed
   (iter (for i up-from 0)
@@ -239,26 +226,26 @@
     (begin 'completed)))
 (test 0
   (iter (for x in-list '())
-        (folding total 0 total (+ total x))))
+        (folding total 0 (+ total x))))
 (test '(0 1 2 3)
   (iter (enumerating () (values)
                      state 0 #f
                      n state
-                     state (+ state 1))
+                     (+ state 1))
         (until (>= n 4))
         (collect n)))
 (test '(0 1 2 3)
   (iter (enumerating () (values)
                      state 0 (>= state 4)
                      n state
-                     state (+ state 1))
+                     (+ state 1))
         (collect n)))
 (test '((0 0) (1 0) (2 1) (3 3))
   (iter (enumerating () (values)
                      (index total) (values 0 0)
                      (>= index 4)
                      (i sum) (values index total)
-                     (index total) (values (+ index 1) (+ total index)))
+                     (values (+ index 1) (+ total index)))
         (collect (list i sum))))
 (test '((1 0) (1 1) (2 0) (2 1))
   (iter* (for x in-list '(1 2))
@@ -727,6 +714,77 @@
   (iter (for x in-list '(1 2 3))
         (collecting (a b) (values 0 0) (values (+ a x) (+ b 1)) (cons a b))))
 
+
+;; A clause defined with define-iter-control-clause may expand into any control
+;; clause, including begin, and may be used in iter and in iter* alike.
+(define-iter-control-clause keep-if () ((keep-if test) (when test)))
+(define-iter-control-clause drop-if () ((drop-if test) (unless test)))
+(define-iter-control-clause run-while () ((run-while test) (while test)))
+(define-iter-control-clause stop-when () ((stop-when test) (until test)))
+(define-iter-control-clause done-when () ((done-when test) (finish-if test)))
+(define-iter-control-clause done-with () ((done-with test value) (finish-if test value)))
+(define trace (quote ()))
+(define-iter-control-clause show-it () ((show-it x) (begin (set! trace (cons x trace)))))
+(define-iter-control-clause keep-even () ((keep-even x) (keep-if (even? x))))
+(test '(2 4) (iter (for x in-list '(1 2 3 4)) (keep-if (even? x)) (collect x)))
+(test '(2 4) (iter* (for x in-list '(1 2 3 4)) (keep-if (even? x)) (collect x)))
+(test '(1 3) (iter (for x in-list '(1 2 3 4)) (drop-if (even? x)) (collect x)))
+(test '(1 3) (iter* (for x in-list '(1 2 3 4)) (drop-if (even? x)) (collect x)))
+(test '(1 2) (iter (for x in-list '(1 2 3 4)) (run-while (< x 3)) (collect x)))
+(test '(1 2) (iter* (for x in-list '(1 2 3 4)) (run-while (< x 3)) (collect x)))
+(test '(1 2) (iter* (for x in-list '(1 2 3 4)) (stop-when (= x 3)) (collect x)))
+(test '(1 2) (iter* (for x in-list '(1 2 3 4)) (done-when (= x 3)) (collect x)))
+(test 'early (iter* (for x in-list '(1 2 3 4)) (done-with (= x 3) 'early) (collect x)))
+(test (quote (1 2)) (iter (for x in-list (quote (1 2))) (show-it x) (collect x)))
+(test (quote (2 1)) trace)
+(set! trace (quote ()))
+(test (quote (1 2)) (iter* (for x in-list (quote (1 2))) (show-it x) (collect x)))
+(test (quote (2 1)) trace)
+(test '(2 4) (iter* (for x in-list '(1 2 3 4)) (keep-even x) (collect x)))
+;; A user control clause behaves as the control it expands into: in iter* a
+;; while or until exits the innermost driver, a finish-if ends the whole form.
+(test '((1 1) (2 1) (3 1))
+  (iter* (for x in-list '(1 2 3)) (for y in-list '(1 2 3)) (run-while (< y 2)) (collect (list x y))))
+(test '((1 1) (2 1) (3 1))
+  (iter* (for x in-list '(1 2 3)) (for y in-list '(1 2 3)) (stop-when (= y 2)) (collect (list x y))))
+(test '((1 1))
+  (iter* (for x in-list '(1 2 3)) (for y in-list '(1 2 3)) (done-when (= y 2)) (collect (list x y))))
+(test '((1 a) (1 b) (3 a) (3 b))
+  (iter* (for x in-list '(1 2 3)) (keep-if (odd? x)) (for y in-list '(a b)) (collect (list x y))))
+(test '((1 6 0) (1 6 1) (3 8 0) (3 8 1))
+  (iter* (iter (for i up-from 0 4) (for j up-from 5 9)) (keep-if (odd? i))
+         (for k up-from 0 2) (collect (list i j k))))
+
+;; A clause defined with define-iter-driver-clause may expand into an iter group.
+(define-iter-driver-clause in-pairs ()
+  ((for (a b) in-pairs l m) (iter (for a in-list l) (for b in-list m))))
+(test '((1 x) (2 y)) (iter (for (a b) in-pairs '(1 2) '(x y)) (collect (list a b))))
+(test '((1 x) (2 y)) (iter* (for (a b) in-pairs '(1 2) '(x y)) (collect (list a b))))
+(test '((9 1 x) (9 2 y))
+  (iter* (for n in-list '(9)) (for (a b) in-pairs '(1 2) '(x y)) (collect (list n a b))))
+(test '((9 1 x) (9 2 y))
+  (iter* (for n in-list '(9)) (iter (for a in-list '(1 2)) (for b in-list '(x y)))
+         (collect (list n a b))))
+
+
+;; Step labels are generated, so a form with several drivers and several
+;; terminations is where a label collision would show.
+(test '((1 1 #\a) (3 3 #\c))
+  (iter (for a in-list '(1 2 3 4 5)) (for b in-vector '#(1 2 3 4 5)) (for c in-string "abcde")
+        (when (odd? a)) (unless (= b 5)) (collect (list a b c))))
+(test '(1) (iter (for a in-list '(1 2 3 4 5)) (while (< a 4)) (while (odd? a)) (collect a)))
+(test '((1 1) (2 1) (3 1))
+  (iter* (for a in-list '(1 2 3)) (for b in-list '(1 2 3)) (while (< b 3)) (while (odd? b))
+         (collect (list a b))))
+(test '(1 9)
+  (iter (enumerating (lim) (values 5) (s) 0 (>= s lim) (v) (* s s) (+ s 1))
+        (when (odd? s)) (collect v)))
+;; for is a clause, not a standalone iteration form.
+(test #t (expansion-error? '(for ((x in-list '(1 2))) x)))
+(test #t (expansion-error? '(for (x in-list '(1 2)) (collect x))))
+;; A clause name is not a procedure either.
+(test #t (expansion-error? '(collect 1)))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) x (collect x))))
 (newline)
 (display tests-run) (display " checks; ")
 (display tests-failed) (display " failures.")
