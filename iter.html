@@ -46,7 +46,7 @@
   </li>
   <li><a href="#rationale">Rationale</a>
     <ul>
-      <li><a href="#history">History</a></li>
+      <li><a href="#motivation">Purpose and motivation</a></li>
       <li><a href="#design">Design</a></li>
       <li><a href="#rationale-examples">Examples</a></li>
     </ul>
@@ -77,6 +77,12 @@
       <li><a href="#nested-minimum-collection">Nested minimum collection</a></li>
     </ul -->
   </li>
+  <li><a href="#appendix-history">Appendix: History</a>
+  </li>
+  <li><a href="#appendix-comparison">Appendix: Qualitative comparison</a>
+  </li>
+  <li><a href="#appendix-srfi42">Appendix: Relation to eager comprehensions</a>
+  </li>
   <li><a href="#implementation">Implementation</a>
   </li>
   <li><a href="#acknowledgements">Acknowledgements</a>
@@ -102,55 +108,330 @@
 
 <h2 id="rationale">Rationale</h2>
 
-<h3 id="history">History</h3>
+<h3 id="motivation">Purpose and motivation</h3>
 
 <p>
-  Scheme has long used named <code>let</code> and <code>do</code> to express iteration, while a
-  number of Lisp and Scheme systems have provided higher-level loop forms. The extended Common
-  Lisp <code>loop</code> facility is documented in Chapter 26 of <cite>Common Lisp the
-  Language</cite>, second edition. Its chapter preface records X3J13's January 1989 vote to adopt
-  an extended <code>loop</code> macro for the forthcoming draft standard; the chapter is by
-  Jon L. White. The book's acknowledgements credit Glenn Burke, Scott Fahlman, Colin Meldrum,
-  David Moon, Cris Perdue, and Dick Waters with contributing to the design of <code>loop</code>
-  [<a href="#ref-1">1</a>]. Jonathan Amsterdam's Common Lisp <code>iterate</code> is a later,
-  independently documented loop facility [<a href="#ref-2">2</a>].
+  This section explains what the iteration facility makes easier to write, and why it has the
+  shape it has. It is a convenient notation for common loops. It is not a universal loop
+  language: loops that fall outside its clauses are better written with named <code>let</code>
+  or with ordinary recursion, and the comparisons below are about the cases the facility is
+  meant for. The examples are newly written or adapted from the cited foof-loop and SRFI 42
+  examples; they are not translations of Shinn's programs.
+</p>
+
+<h4 id="motivation-styles">Named <code>let</code>, <code>do</code>, and this facility</h4>
+
+<p>
+  Named <code>let</code> is a general looping construct. Each iteration is a call to a local
+  procedure, and the loop state is its parameters. It does not name any pattern of looping. The
+  end test for a list, the stepping of an index through a vector, and the reading of input until
+  its end each have to be written out again for every loop.
 </p>
 
 <p>
-  Scheme 48 documents an <code>iterate</code> construct in §5.19 of its reference manual
-  [<a href="#ref-3">3</a>]. Taylor R. Campbell's <em>foof-loop</em> presents composable, named
-  iterators for lists, vectors, ports, and other iteration patterns [<a href="#ref-4">4</a>].
-  These systems illustrate different ways to separate iteration mechanisms from loop control and
-  result accumulation.
+  <code>do</code> gives the state, its steps, the exit test, and the result a fixed shape. That
+  shape is compact for a counting loop, but each loop still spells out the traversal for its own
+  kind of sequence. Shinn
+  shows a sum over a list that must be rewritten with <code>vector-length</code> and
+  <code>vector-ref</code> to sum a vector, and observes that &ldquo;Changes are required
+  throughout the code for only a simple conceptual change in the design&rdquo;
+  [<a href="#ref-11">11</a>].
 </p>
 
 <p>
-  Olin Shivers's “The Anatomy of a Loop: A Story of Scope and Control” analyzes the relationship
-  between control flow and the scope of iteration variables [<a href="#ref-5">5</a>]. Marc
-  Nieper-Wißkirchen's <a href="https://srfi.schemers.org/srfi-242/">SRFI 242</a> defines a
-  control-flow-graph language and cites Shivers's work;
-  <a href="https://srfi.schemers.org/srfi-265/">SRFI 265</a> is a later draft in the same line of
-  work [<a href="#ref-6">6</a>, <a href="#ref-7">7</a>]. Those proposals describe a more general
-  control-flow representation than the clause forms specified here.
+  Campbell&rsquo;s foof-loop introduction makes the same point about the pattern of looping
+  through a list or a vector. Scheme has no name for either pattern, and procedures such as
+  <code>map</code> and <code>fold</code> &ldquo;compose poorly&rdquo; [<a href="#ref-4">4</a>].
+  This facility gives these patterns names so that they can be combined. The examples below put
+  the same problems side by side: named <code>let</code>, <code>do</code> where it is
+  instructive, and this facility. Loops whose drivers advance together are written with
+  <code>iter</code>; nested loops are written with <code>iter*</code>, in which each driver is
+  nested inside the clauses before it.
 </p>
 
-<p>
-  <a href="https://srfi.schemers.org/srfi-42/">SRFI 42</a>, “Eager Comprehensions,” by Sebastian
-  Egner, defines portable eager comprehensions with typed and dispatching generators, filters,
-  nesting, parallel generators, commands, and intermediate bindings [<a href="#ref-8">8</a>]. Its
-  design paper discusses the extension and implementation model [<a href="#ref-9">9</a>].
-  <a href="https://srfi.schemers.org/srfi-158/">SRFI 158</a> specifies generator and accumulator
-  protocols used by two of the enumerator and collector families here [<a href="#ref-10">10</a>].
-</p>
+<h4 id="motivation-traversal">Stepping over a sequence</h4>
 
 <p>
-  Alex Shinn's “Yow! LOOP macros are LOOPY!” compares iteration facilities and discusses the
-  interaction among sequence traversal, control flow, and variable scope
-  [<a href="#ref-11">11</a>]. This proposal is informed by these facilities but does not claim
-  full syntactic or semantic compatibility with any of them. The examples below are newly written
-  or adapted from the cited foof-loop and SRFI 42 examples; they are not translations of Shinn's
-  programs.
+  The code that steps over a sequence and detects its end is kept together in a <em>driver</em>
+  clause. <code>in-list</code> and <code>in-vector</code> differ only in the sequence type, so a
+  loop over a list becomes a loop over a vector by changing one clause name. The rest of the form
+  stays the same. In the named <code>let</code> and <code>do</code> versions, the end test and the
+  element access both change.
 </p>
+
+<p>A sum over a list, and the same sum over a vector, in each style:</p>
+<pre><code>(let loop ((xs '(1 3 5 7 9)) (total 0))
+  (if (null? xs)
+      total
+      (loop (cdr xs) (+ total (car xs)))))
+  &rArr; 25</code></pre>
+<pre><code>(let ((v '#(1 3 5 7 9)))
+  (let loop ((i 0) (total 0))
+    (if (= i (vector-length v))
+        total
+        (loop (+ i 1) (+ total (vector-ref v i))))))
+  &rArr; 25</code></pre>
+<pre><code>(do ((xs '(1 3 5 7 9) (cdr xs))
+     (total 0 (+ total (car xs))))
+    ((null? xs) total))
+  &rArr; 25</code></pre>
+<pre><code>(let ((v '#(1 3 5 7 9)))
+  (do ((i 0 (+ i 1))
+       (total 0 (+ total (vector-ref v i))))
+      ((= i (vector-length v)) total)))
+  &rArr; 25</code></pre>
+<pre><code>(iter (for x in-list '(1 3 5 7 9))
+      (collect-sum x))
+  &rArr; 25</code></pre>
+<pre><code>(iter (for x in-vector '#(1 3 5 7 9))
+      (collect-sum x))
+  &rArr; 25</code></pre>
+
+<p>
+  The two <code>iter</code> forms differ only in the driver name. The end test, the stepping, and
+  the accumulation are each written once.
+</p>
+
+<h4 id="motivation-accumulation">Accumulation in one place</h4>
+
+<p>
+  Accumulation is also a clause. <code>collect</code> gathers values into a list, and
+  <code>collect-sum</code>, <code>collect-vector</code>, <code>collect-string</code>, and the other
+  collectors each own their state and produce their own result. In a named <code>let</code>, the
+  accumulator is a parameter that every call must pass on, and it is often reversed or converted
+  at the exit branch. In a <code>do</code> loop, the same accumulator is spread between the step
+  and the result expression. In an <code>iter</code> form, the accumulator is named once, at the
+  end of the form, and the same collector works with any driver. The nested example below shows
+  this with a list accumulator.
+</p>
+
+<h4 id="motivation-reading">Reading until the input ends</h4>
+
+<p>
+  In a loop over input, the stop test depends on the value that has just been read. foof-loop
+  presents this case as one that named <code>let</code> handles directly and that <code>do</code>
+  does not express naturally [<a href="#ref-4">4</a>]. The <code>do</code> version below works
+  only because its step reads the next item while <code>count</code> is updated from the current
+  one. That is harder to read than the named <code>let</code> version. In the <code>iter</code>
+  version, the <code>in-port</code> driver reads each item and stops at the end of input.
+</p>
+<pre><code>(let ((port (open-input-string "1 a 2 3 b 5")))
+  (let continue ((count 0))
+    (let ((item (read port)))
+      (if (eof-object? item)
+          count
+          (continue (if (and (number? item) (odd? item))
+                        (+ count 1)
+                        count))))))
+  &rArr; 3</code></pre>
+<pre><code>(let ((port (open-input-string "1 a 2 3 b 5")))
+  (do ((item (read port) (read port))
+       (count 0 (if (and (number? item) (odd? item)) (+ count 1) count)))
+      ((eof-object? item) count)))
+  &rArr; 3</code></pre>
+<pre><code>(let ((port (open-input-string "1 a 2 3 b 5")))
+  (iter (for item in-port port read)
+        (when (and (number? item) (odd? item)))
+        (collect-sum 1)))
+  &rArr; 3</code></pre>
+
+<h4 id="motivation-filtering">Filtering and scheduled side effects</h4>
+
+<p>
+  In a named <code>let</code>, skipping an item means making the recursive call with every state
+  variable unchanged, so each state variable is passed along on the skip path as well. In a
+  <code>do</code> loop, each step expression must say what happens to an item that is skipped.
+  A <code>when</code> clause filters, and a <code>begin</code> control runs a side effect. Each
+  is placed in order in the clause list, and it applies only to the items that reach it. Here
+  every odd number is logged and its square is collected:
+</p>
+<pre><code>(let loop ((xs '(1 2 3 4 5)) (log '()) (squares '()))
+  (cond ((null? xs)
+         (list (reverse squares) (reverse log)))
+        ((odd? (car xs))
+         (loop (cdr xs)
+               (cons (car xs) log)
+               (cons (* (car xs) (car xs)) squares)))
+        (else
+         (loop (cdr xs) log squares))))
+  &rArr; ((1 9 25) (1 3 5))</code></pre>
+<pre><code>(do ((xs '(1 2 3 4 5) (cdr xs))
+     (log '() (if (odd? (car xs)) (cons (car xs) log) log))
+     (squares '() (if (odd? (car xs))
+                      (cons (* (car xs) (car xs)) squares)
+                      squares)))
+    ((null? xs) (list (reverse squares) (reverse log))))
+  &rArr; ((1 9 25) (1 3 5))</code></pre>
+<pre><code>(let ((log '()))
+  (let ((squares (iter (for x in-list '(1 2 3 4 5))
+                       (when (odd? x))
+                       (begin (set! log (cons x log)))
+                       (collect (* x x)))))
+    (list squares (reverse log))))
+  &rArr; ((1 9 25) (1 3 5))</code></pre>
+
+<h4 id="motivation-leaving">Stopping and leaving nested loops</h4>
+
+<p>
+  In a named <code>let</code>, each loop is a procedure call, so a nested loop's value is the
+  value of the whole nest: leaving both loops needs nothing but a tail call, and an escape
+  procedure is required only where the value has to leave from a non-tail position. A
+  <code>do</code> loop is different. Its body is evaluated for effect and its value comes from
+  its own exit expression, so a nested <code>do</code> cannot hand a value outward; it needs a
+  flag that every loop tests. In <code>iter*</code>, the two-argument <code>finish-if</code>
+  clause ends the whole form and returns its value, wherever it stands in the clause order. The
+  following example finds the first pair from 1 to 5 whose product is 12. If no pair exists, the
+  collector returns <code>#f</code>.
+</p>
+<pre><code>(let outer ((i 1))
+  (if (&gt; i 5)
+      #f
+      (let inner ((j 1))
+        (cond ((&gt; j 5) (outer (+ i 1)))
+              ((= (* i j) 12) (list i j))
+              (else (inner (+ j 1)))))))
+  &rArr; (3 4)</code></pre>
+<pre><code>(let ((found #f))
+  (do ((i 1 (+ i 1)))
+      ((or found (&gt; i 5)) found)
+    (do ((j 1 (+ j 1)))
+        ((or found (&gt; j 5)))
+      (if (= (* i j) 12)
+          (set! found (list i j))))))
+  &rArr; (3 4)</code></pre>
+<pre><code>(iter* (for i up-from 1 6)
+       (for j up-from 1 6)
+       (finish-if (= (* i j) 12) (list i j))
+       (collect-last #f #f))
+  &rArr; (3 4)</code></pre>
+
+<h4 id="motivation-nested">Nested loops with threaded accumulation</h4>
+
+<p>
+  Nested loops often pass a result inward and outward. In a named <code>let</code>, the
+  accumulator is an argument of each loop, and each inner loop returns it to the outer one. The
+  <code>iter*</code> form threads the accumulator through its clauses implicitly, so the
+  collector sees each candidate in order and no state is assigned. The example below collects
+  all triples with 1 &le; <i>a</i> &le; <i>b</i> &le; 20,
+  <i>b</i> &le; <i>c</i> &le; 30, and
+  <i>a</i>&thinsp;<sup>2</sup> + <i>b</i>&thinsp;<sup>2</sup> = <i>c</i>&thinsp;<sup>2</sup>:
+</p>
+<pre><code>(let a-loop ((a 1) (found '()))
+  (if (&gt; a 20)
+      (reverse found)
+      (a-loop (+ a 1)
+              (let b-loop ((b a) (found found))
+                (if (&gt; b 20)
+                    found
+                    (b-loop (+ b 1)
+                            (let c-loop ((c b) (found found))
+                              (cond ((&gt; c 30) found)
+                                    ((= (+ (* a a) (* b b)) (* c c))
+                                     (c-loop (+ c 1) (cons (list a b c) found)))
+                                    (else
+                                     (c-loop (+ c 1) found))))))))))
+  &rArr; ((3 4 5) (5 12 13) (6 8 10) (8 15 17) (9 12 15) (12 16 20) (15 20 25))</code></pre>
+<pre><code>(iter* (for a up-from 1 21)
+       (for b up-from a 21)
+       (for c up-from b 31)
+       (when (= (+ (* a a) (* b b)) (* c c)))
+       (collect (list a b c)))
+  &rArr; ((3 4 5) (5 12 13) (6 8 10) (8 15 17) (9 12 15) (12 16 20) (15 20 25))</code></pre>
+
+<h4 id="motivation-extension">Defining new building blocks</h4>
+
+<p>
+  The clauses are not a fixed list. <code>define-iter-driver-clause</code>,
+  <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code> define new
+  clauses that work in both <code>iter</code> and <code>iter*</code>; the built-in clauses are of
+  the same kind as the ones these forms define. In the example, one driver yields the integers below a
+  bound, and one collector adds up their squares. Both are then used in a nested form:
+</p>
+<pre><code>(define-iter-driver-clause in-below ()
+  ((for v in-below n)
+   (enumerating (limit) n
+                (i) 0
+                (&gt;= i limit)
+                (v) i
+                (+ i 1))))
+
+(define-iter-collector-clause sum-of-squares ()
+  ((sum-of-squares value)
+   (collecting total 0 (+ total (* value value)) total)))
+
+(iter* (for n in-below 3)
+       (for i in-below n)
+       (sum-of-squares (* i n)))
+  &rArr; 4</code></pre>
+
+<h4 id="motivation-irregular">Irregular traversal</h4>
+
+<p>
+  Some sequences are only semi-regular: the step depends on the item. Shinn notes that loop macros
+  often cannot override the default iteration over a sequence [<a href="#ref-11">11</a>].
+  Backslash escapes in a string are an example: a backslash and the character after it form one
+  item. The rule for one item is an ordinary procedure that returns the character and how far to
+  advance. <code>enumerating</code> keeps the state, the stop test, the item bindings, and the step
+  in one clause, and <code>define-iter-driver-clause</code> gives that traversal a name. Both
+  definitions are local, so the name is introduced where it is used, and the loop over an escaped
+  string then reads like a loop over any other sequence. The named <code>let</code> version is
+  about as short, but there the traversal and the accumulation share one loop body, so a different
+  result means writing the traversal again.
+</p>
+<pre><code>(let ((str "a\\b\\\\c"))
+  (let loop ((i 0) (out '()))
+    (cond ((&gt;= i (string-length str))
+           (list-&gt;string (reverse out)))
+          ((char=? (string-ref str i) #\\)
+           (loop (+ i 2) (cons (string-ref str (+ i 1)) out)))
+          (else
+           (loop (+ i 1) (cons (string-ref str i) out))))))
+  &rArr; "ab\\c"</code></pre>
+<pre><code>(let ((str "a\\b\\\\c"))
+  (define (next-char s i)
+    (if (char=? (string-ref s i) #\\)
+        (values (string-ref s (+ i 1)) 2)
+        (values (string-ref s i) 1)))
+  (define-iter-driver-clause in-escaped-string ()
+    ((for ch in-escaped-string source)
+     (enumerating (s) source
+                  (i) 0
+                  (&gt;= i (string-length s))
+                  (ch skip) (next-char s i)
+                  (+ i skip))))
+  (iter (for ch in-escaped-string str)
+        (collect-string ch)))
+  &rArr; "ab\\c"</code></pre>
+
+<h4 id="motivation-limits">Limits</h4>
+
+<p>
+  The facility is convenient for popular cases. It is not universal, and several limits follow
+  from its design:
+</p>
+
+<ul>
+  <li>
+    Each form has one collector at its end. A loop that builds several results of different
+    shapes needs one collector with several state variables, which brings back the threading
+    that the facility removes elsewhere.
+  </li>
+  <li>
+    There is no dispatching driver like SRFI 42&rsquo;s <code>:</code>, and no counterpart of
+    <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix: Relation to eager
+    comprehensions</a> compares the two designs clause by clause.
+  </li>
+  <li>
+    Control flow is structured. Arbitrary jumps and state machines are better written with named
+    <code>let</code> or with mutually recursive procedures.
+  </li>
+  <li>
+    Some expressions are restricted. A collector's initial value must be a variable, a constant,
+    or a lambda expression, and an exit expression cannot see per-item variables; the clause
+    descriptions say which arguments are restricted and how. Shivers&rsquo;s analysis of scope and
+    control [<a href="#ref-5">5</a>] is the background for these rules.
+  </li>
+</ul>
 
 <h3 id="design">Design</h3>
 
@@ -188,72 +469,17 @@
   side effects. Clause definitions delegate to established driver or collector forms, so a clause
   definition does not need a numeric phase annotation. The design favors a small common
   vocabulary and a readily stated ordering protocol over the broader grammars of some existing
-  loop languages.
+  loop languages. <a href="#appendix-comparison">Appendix: Qualitative comparison</a> sets this
+  profile against those facilities.
 </p>
-
-<h4>Qualitative comparison</h4>
-
-<p>
-  The following comparison is selective. It identifies differences relevant to the design
-  profile; it is not a ranking of the facilities.
-</p>
-
-<table>
-  <tr><th style="width: 12em;">Facility</th><th>Difference from this proposal</th><th>Distinctive scope or emphasis</th></tr>
-  <tr>
-    <td>Common Lisp <code>loop</code><br/>[<a href="#ref-1">1</a>]</td>
-    <td>Uses a keyword-oriented grammar and Common Lisp semantics rather than a regular Scheme
-        clause syntax implemented with portable <code>syntax-rules</code>.</td>
-    <td>A mature, standardized facility with a broad vocabulary for iteration, control,
-        accumulation, and extension.</td>
-  </tr>
-  <tr>
-    <td>Amsterdam's <code>iterate</code><br/>[<a href="#ref-2">2</a>]</td>
-    <td>Uses the Common Lisp macro system and one extensive clause language rather than two
-        Scheme forms sharing a compact clause vocabulary.</td>
-    <td>Provides a rich set of iteration patterns and gathering clauses, including support for
-        nested iteration.</td>
-  </tr>
-  <tr>
-    <td>Scheme 48 <code>iterate</code><br/>[<a href="#ref-3">3</a>]</td>
-    <td>Uses a named iteration construct and explicit state descriptions; it does not provide the
-        same paired lockstep and nested forms.</td>
-    <td>Provides hygienic macro-based sequence abstraction and synchronous sequence
-        traversal.</td>
-  </tr>
-  <tr>
-    <td><em>foof-loop</em><br/>[<a href="#ref-4">4</a>]</td>
-    <td>Uses one loop form with parallel iterator advancement and an explicit body/result
-        convention. Its iterator and accumulator vocabulary differs from the clauses defined
-        here.</td>
-    <td>Provides named, composable iterators and extensive opportunities for user-defined
-        patterns.</td>
-  </tr>
-  <tr>
-    <td>SRFI 42<br/>[<a href="#ref-8">8</a>]</td>
-    <td>Defines expression-level eager comprehensions and qualifiers, rather than paired
-        clause-based loop forms. Its <code>:let</code> is a generator and its <code>begin</code>
-        qualifier is distinct from the tail-scoped <code>let</code> and from the clause-position <code>begin</code> defined here (a begin control, or a begin collector in trailing position).</td>
-    <td>Provides modular typed and dispatching generators, nested and parallel enumeration,
-        filters, commands, bindings, and numerous comprehensions.</td>
-  </tr>
-  <tr>
-    <td>Shivers's loop design<br/>[<a href="#ref-5">5</a>]</td>
-    <td>Uses a general control-flow-graph model, with a broader control and scope vocabulary than
-        the regular clause model here. High-level syntax mentioned in passing.</td>
-    <td>Describes complex control flow and variable availability in terms of paths through the
-        loop.</td>
-  </tr>
-  <tr>
-    <td>SRFIs 242 and 265<br/>[<a href="#ref-6">6</a>, <a href="#ref-7">7</a>]</td>
-    <td>Define a general control-flow-graph language rather than a direct high-level iteration
-        clause interface. No high-level syntax proposed.</td>
-    <td>Provide compositional descriptions of iterative and recursive control flow and its
-        variable scope.</td>
-  </tr>
-</table>
 
 <h3 id="rationale-examples">Examples</h3>
+
+<p>
+  The examples below introduce the clauses one at a time; the comparisons in
+  <a href="#motivation">Purpose and motivation</a> set several of the same features against named
+  <code>let</code> and <code>do</code>.
+</p>
 
 <p>
   The first example adapts the <code>list-tabulate</code> example from <em>foof-loop</em>. The
@@ -1311,7 +1537,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
-  Defines a driver clause. Each expansion is a driver form: an <code>unfolding</code> or <code>enumerating</code> form, an <code>iter</code> group, or another driver clause. A clause pattern may use the direct form <code>(⟨<i>name&hairsp;</i>⟩ ⟨<i>variable spec&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩ ...)</code> or the <code>for</code> form <code>(for ⟨<i>variable spec&hairsp;</i>⟩ ⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩ ...)</code>. The <code>for</code> form is rewritten to the direct form, and the variable spec may be one identifier or a parenthesized list, as for the built-in <code>for</code> clause. The literal <code>for</code> is recognized by name in patterns.
+  Defines a driver clause. Each expansion is a driver form: an <code>unfolding</code> or <code>enumerating</code> form, an <code>iter</code> group, or another driver clause. A clause pattern may use the direct form <code>(⟨<i>name&hairsp;</i>⟩ ⟨<i>variable spec&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩ ...)</code> or either <code>for</code> spelling, <code>(for ⟨<i>variable spec&hairsp;</i>⟩ ⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩ ...)</code> and <code>(for ⟨<i>variable spec&hairsp;</i>⟩ (⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩ ...))</code>, as a use site may. A <code>for</code> pattern is rewritten to the direct form, and the variable spec may be one identifier or a parenthesized list, as for the built-in <code>for</code> clause. The literal <code>for</code> is recognized by name in patterns.
 </p>
 
 <pre><code>(define-iter-driver-clause in-squares ()
@@ -1568,6 +1794,166 @@ This way only the names supplied by the user need to be distinct, which is easie
                         (min (+ i j k) minimum)))))))))</code></pre>
 
 <p>Each nested collector state is passed outward when its inner driver finishes; the minimum is accumulated across all yielded triples.</p>
+
+<h2 id="appendix-history">Appendix: History</h2>
+
+<p>
+  Scheme has long used named <code>let</code> and <code>do</code> to express iteration, while a
+  number of Lisp and Scheme systems have provided higher-level loop forms. The extended Common
+  Lisp <code>loop</code> facility is documented in Chapter 26 of <cite>Common Lisp the
+  Language</cite>, second edition. Its chapter preface records X3J13's January 1989 vote to adopt
+  an extended <code>loop</code> macro for the forthcoming draft standard; the chapter is by
+  Jon L. White. The book's acknowledgements credit Glenn Burke, Scott Fahlman, Colin Meldrum,
+  David Moon, Cris Perdue, and Dick Waters with contributing to the design of <code>loop</code>
+  [<a href="#ref-1">1</a>]. Jonathan Amsterdam's Common Lisp <code>iterate</code> is a later,
+  independently documented loop facility [<a href="#ref-2">2</a>].
+</p>
+
+<p>
+  Scheme 48 documents an <code>iterate</code> construct in §5.19 of its reference manual
+  [<a href="#ref-3">3</a>]. Taylor R. Campbell's <em>foof-loop</em> presents composable, named
+  iterators for lists, vectors, ports, and other iteration patterns [<a href="#ref-4">4</a>].
+  These systems illustrate different ways to separate iteration mechanisms from loop control and
+  result accumulation.
+</p>
+
+<p>
+  Olin Shivers's “The Anatomy of a Loop: A Story of Scope and Control” analyzes the relationship
+  between control flow and the scope of iteration variables [<a href="#ref-5">5</a>]. Marc
+  Nieper-Wißkirchen's <a href="https://srfi.schemers.org/srfi-242/">SRFI 242</a> defines a
+  control-flow-graph language and cites Shivers's work;
+  <a href="https://srfi.schemers.org/srfi-265/">SRFI 265</a> is a later draft in the same line of
+  work [<a href="#ref-6">6</a>, <a href="#ref-7">7</a>]. Those proposals describe a more general
+  control-flow representation than the clause forms specified here.
+</p>
+
+<p>
+  <a href="https://srfi.schemers.org/srfi-42/">SRFI 42</a>, “Eager Comprehensions,” by Sebastian
+  Egner, defines portable eager comprehensions with typed and dispatching generators, filters,
+  nesting, parallel generators, commands, and intermediate bindings [<a href="#ref-8">8</a>]. Its
+  design paper discusses the extension and implementation model [<a href="#ref-9">9</a>].
+  <a href="https://srfi.schemers.org/srfi-158/">SRFI 158</a> specifies generator and accumulator
+  protocols used by two of the enumerator and collector families here [<a href="#ref-10">10</a>].
+</p>
+
+<p>
+  Alex Shinn's “Yow! LOOP macros are LOOPY!” compares iteration facilities and discusses the
+  interaction among sequence traversal, control flow, and variable scope
+  [<a href="#ref-11">11</a>]. This proposal is informed by these facilities but does not claim
+  full syntactic or semantic compatibility with any of them.
+</p>
+
+<h2 id="appendix-comparison">Appendix: Qualitative comparison</h2>
+
+<p>
+  The following comparison is selective. It identifies differences relevant to the
+  <a href="#design">design profile</a>; it is not a ranking of the facilities.
+</p>
+
+<table>
+  <tr><th style="width: 12em;">Facility</th><th>Difference from this proposal</th><th>Distinctive scope or emphasis</th></tr>
+  <tr>
+    <td>Common Lisp <code>loop</code><br/>[<a href="#ref-1">1</a>]</td>
+    <td>Uses a keyword-oriented grammar and Common Lisp semantics rather than a regular Scheme
+        clause syntax implemented with portable <code>syntax-rules</code>.</td>
+    <td>A mature, standardized facility with a broad vocabulary for iteration, control,
+        accumulation, and extension.</td>
+  </tr>
+  <tr>
+    <td>Amsterdam's <code>iterate</code><br/>[<a href="#ref-2">2</a>]</td>
+    <td>Uses the Common Lisp macro system and one extensive clause language rather than two
+        Scheme forms sharing a compact clause vocabulary.</td>
+    <td>Provides a rich set of iteration patterns and gathering clauses, including support for
+        nested iteration.</td>
+  </tr>
+  <tr>
+    <td>Scheme 48 <code>iterate</code><br/>[<a href="#ref-3">3</a>]</td>
+    <td>Uses a named iteration construct and explicit state descriptions; it does not provide the
+        same paired lockstep and nested forms.</td>
+    <td>Provides hygienic macro-based sequence abstraction and synchronous sequence
+        traversal.</td>
+  </tr>
+  <tr>
+    <td><em>foof-loop</em><br/>[<a href="#ref-4">4</a>]</td>
+    <td>Uses one loop form with parallel iterator advancement and an explicit body/result
+        convention. Its iterator and accumulator vocabulary differs from the clauses defined
+        here.</td>
+    <td>Provides named, composable iterators and extensive opportunities for user-defined
+        patterns.</td>
+  </tr>
+  <tr>
+    <td>SRFI 42<br/>[<a href="#ref-8">8</a>]</td>
+    <td>Defines expression-level eager comprehensions and qualifiers, rather than paired
+        clause-based loop forms. Its <code>:let</code> is a generator and its <code>begin</code>
+        qualifier is distinct from the tail-scoped <code>let</code> and from the clause-position <code>begin</code> defined here (a begin control, or a begin collector in trailing position).</td>
+    <td>Provides modular typed and dispatching generators, nested and parallel enumeration,
+        filters, commands, bindings, and numerous comprehensions.</td>
+  </tr>
+  <tr>
+    <td>Shivers's loop design<br/>[<a href="#ref-5">5</a>]</td>
+    <td>Uses a general control-flow-graph model, with a broader control and scope vocabulary than
+        the regular clause model here. High-level syntax mentioned in passing.</td>
+    <td>Describes complex control flow and variable availability in terms of paths through the
+        loop.</td>
+  </tr>
+  <tr>
+    <td>SRFIs 242 and 265<br/>[<a href="#ref-6">6</a>, <a href="#ref-7">7</a>]</td>
+    <td>Define a general control-flow-graph language rather than a direct high-level iteration
+        clause interface. No high-level syntax proposed.</td>
+    <td>Provide compositional descriptions of iterative and recursive control flow and its
+        variable scope.</td>
+  </tr>
+</table>
+
+<h2 id="appendix-srfi42">Appendix: Relation to eager comprehensions</h2>
+
+<p>
+  Egner describes eager comprehensions as a convenient way to write nested and parallel loops
+  that accumulate results [<a href="#ref-9">9</a>]. SRFI 42 defines them as macros over a
+  fundamental comprehension, <code>do-ec</code>, and a fundamental generator, <code>:do</code>
+  [<a href="#ref-8">8</a>]. The two designs use the same kinds of building blocks:
+  generators that yield values, filters and commands between generators, and reducers that gather
+  the results. The table lists the correspondence for SRFI 42&rsquo;s comprehensions and
+  qualifiers. Where the entry is &ldquo;None&rdquo;, the facility has no direct counterpart.
+</p>
+
+<table>
+  <tr><th style="width: 16em;">SRFI 42</th><th>This facility</th><th>Notes</th></tr>
+  <tr><td><code>(do-ec </code>&hellip;<code>)</code></td><td>A final <code>begin</code> clause</td><td><code>do-ec</code> is evaluated for effect and its result is unspecified; a trailing <code>begin</code> returns the last value, or the eof object.</td></tr>
+  <tr><td><code>list-ec</code></td><td><code>collect</code></td><td></td></tr>
+  <tr><td><code>append-ec</code></td><td><code>collect-append</code></td><td></td></tr>
+  <tr><td><code>string-ec</code>, <code>string-append-ec</code></td><td><code>collect-string</code></td><td>Each value is written to the string.</td></tr>
+  <tr><td><code>vector-ec</code></td><td><code>collect-vector</code></td><td></td></tr>
+  <tr><td><code>vector-of-length-ec</code></td><td><code>collect-vector</code></td><td>The length is not checked.</td></tr>
+  <tr><td><code>sum-ec</code>, <code>product-ec</code></td><td><code>collect-sum</code>, <code>collect-product</code></td><td>Empty results are 0 and 1.</td></tr>
+  <tr><td><code>min-ec</code>, <code>max-ec</code></td><td><code>collect-min</code>, <code>collect-max</code></td><td>Empty results are <code>+inf.0</code> and <code>-inf.0</code>, not an error.</td></tr>
+  <tr><td><code>any?-ec</code>, <code>every?-ec</code></td><td><code>collect-any?</code>, <code>collect-every?</code></td><td></td></tr>
+  <tr><td><code>first-ec</code>, <code>last-ec</code></td><td><code>collect-first</code>, <code>collect-last</code></td><td>Both take a default; here it comes last.</td></tr>
+  <tr><td><code>fold-ec</code></td><td><code>collect-fold</code></td><td>The same argument order: the value, then the accumulator.</td></tr>
+  <tr><td><code>fold3-ec</code></td><td>None</td><td></td></tr>
+  <tr><td><code>:list</code>, <code>:string</code>, <code>:vector</code></td><td><code>in-list</code>, <code>in-string</code>, <code>in-vector</code></td><td>Each SRFI 42 generator takes one or more sequences and runs through them in turn; these drivers take one.</td></tr>
+  <tr><td><code>:integers</code></td><td><code>up-from</code> with no bound</td><td></td></tr>
+  <tr><td><code>:char-range</code></td><td>None</td><td>Traverse the code points with <code>in-range</code>.</td></tr>
+  <tr><td><code>:range</code>, <code>:real-range</code></td><td><code>in-range</code>, <code>up-from</code>, <code>down-from</code></td><td></td></tr>
+  <tr><td><code>:port</code></td><td><code>in-port</code>, <code>in-file</code></td><td>SRFI 42 has no file generator; <code>:lines-of-file</code> is one of its suggested extensions.</td></tr>
+  <tr><td><code>:do</code></td><td><code>enumerating</code></td><td>The same parts: outer bindings, loop state, a test, item bindings, and the step. The test stops the driver, where SRFI 42's continues it. <code>unfolding</code> is the one-state case.</td></tr>
+  <tr><td><code>:let</code></td><td><code>let</code> clause</td><td>Only in <code>iter*</code>.</td></tr>
+  <tr><td><code>:while</code>, <code>:until</code></td><td><code>while</code>, <code>until</code> controls</td><td></td></tr>
+  <tr><td><code>:parallel</code>, index variable</td><td>An <code>iter</code> group, or an extra <code>up-from</code> driver</td><td>Drivers advance together.</td></tr>
+  <tr><td><code>if</code>, <code>not</code>, <code>and</code>, <code>or</code></td><td><code>when</code>, <code>unless</code></td><td></td></tr>
+  <tr><td><code>begin</code></td><td><code>begin</code> control</td><td></td></tr>
+  <tr><td><code>nested</code></td><td>Nesting in <code>iter*</code></td><td></td></tr>
+  <tr><td><code>:</code>, <code>:dispatched</code></td><td>None</td><td>Drivers are named explicitly.</td></tr>
+  <tr><td>Application-specific comprehensions and generators</td><td><code>define-iter-collector-clause</code>, <code>define-iter-driver-clause</code></td><td></td></tr>
+</table>
+
+<p>
+  Both facilities let the programmer build new clauses from the same parts. The differences are
+  in the syntax and in the defaults. For example, the nested triple search
+  of <a href="#motivation-nested">Nested loops with threaded accumulation</a> corresponds to
+  <code>(list-ec (: a 1 21) (: b a 21) (: c b 31) (if (= (+ (* a a) (* b b)) (* c c))) (list a b c))</code>
+  in SRFI 42, with the filter at the same point in the nesting.
+</p>
 
 <h2 id="implementation">Implementation</h2>
 

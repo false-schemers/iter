@@ -1320,8 +1320,9 @@
          (define-named-control-clause . clauses))))
 
     ;; define-iter-driver-clause: public name for defining a driver clause. The literal
-    ;; 'for' is recognized by name in rule patterns: (for var in-xxx arg ...) or
-    ;; (for (var ...) in-xxx arg ...), where in-xxx is the clause being defined. Such a
+    ;; 'for' is recognized by name in rule patterns: (for var in-xxx arg ...),
+    ;; (for (var ...) in-xxx arg ...), or either with the enumerator parenthesized, as in
+    ;; (for var (in-xxx arg ...)) -- the spellings the 'for' clause accepts. Such a
     ;; pattern is rewritten to the protocol form (in-xxx (var ...) arg ...), which is what
     ;; 'for' itself dispatches to. Templates may use the 'for' form as written, since the
     ;; 'for' clause dispatches them.
@@ -1335,6 +1336,10 @@
       (syntax-rules (for)
         ((_ cname lits (done ...))
          (define-named-control-clause cname lits done ...))
+        ((_ cname lits (done ...) ((for (v ...) (xname . args)) tmpl) . more)
+         (%driver-list-rule (cname lits (done ...) . more) xname (v ...) args tmpl))
+        ((_ cname lits (done ...) ((for v (xname . args)) tmpl) . more)
+         (%driver-atom-rule (cname lits (done ...) . more) xname v args tmpl))
         ((_ cname lits (done ...) ((for (v ...) xname . args) tmpl) . more)
          (%driver-list-rule (cname lits (done ...) . more) xname (v ...) args tmpl))
         ((_ cname lits (done ...) ((for v xname . args) tmpl) . more)
