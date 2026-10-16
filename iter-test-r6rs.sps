@@ -125,7 +125,7 @@
    (for n in-list (append source source))))
 (test '(1 2 1 2)
   (iter (for d in-doubled '(1 2)) (collect d)))
-; the 'for' spelling with a variable list, bound by a mapped unfolding
+; the 'for' spelling with a variable list, bound by a two-variable driver
 (define-iter-driver-clause in-cells ()
   ((for (head rest) in-cells source)
    (in-unfold (head rest)
@@ -166,7 +166,7 @@
   ((sum-of-squares value)
    (collecting total 0 (+ total (* value value)) total)))
 (define-iter-collector-clause total-of ()
-  ((total-of value) (folding t 0 (+ t value))))
+  ((total-of value) (collecting t 0 (+ t value) t)))
 (define-iter-collector-clause gather ()
   ((gather value) (collect value)))
 (define-iter-collector-clause gather-fold ()
@@ -235,28 +235,25 @@
                  (collect n))))
       (list items initializations))))
 
-;; unfolding is also an exported clause-authoring primitive, in state and map forms.
+;; enumerating takes six arguments when there is no outer state to bind
 (test '(0 1 2 3)
-  (iter (unfolding (n)
-          (values 0
-                  (lambda (n) (>= n 4))
-                  (lambda (n) (+ n 1))))
-        (collect n)))
+  (iter (enumerating (n) 0 (>= n 4) (item) n (+ n 1))
+        (collect item)))
 (test '((10 0) (20 1) (30 2))
-  (iter (unfolding (item seed)
-          (values 0
-                  (lambda (seed) (>= seed 3))
-                  (lambda (seed) (* 10 (+ seed 1)))
-                  (lambda (seed) (+ seed 1))))
+  (iter (enumerating (seed) 0
+                     (>= seed 3)
+                     (item) (* 10 (+ seed 1))
+                     (+ seed 1))
         (collect (list item seed))))
+;; the value may be the state itself, with no item bindings
+(test '(0 1 2 3)
+  (iter (enumerating (n) 0 (>= n 4) () (values) (+ n 1))
+        (collect n)))
 
-;; Clause-authoring primitives are classified by their public entry primitive.
-;; unfolding/enumerating are drivers; collecting/folding are collectors.
+;; Clause-authoring primitives are classified by their public entry primitive:
+;; enumerating is a driver, collecting a collector.
 (test 2
-  (iter (unfolding (n)
-          (values 0
-                  (lambda (n) (>= n 3))
-                  (lambda (n) (+ n 1))))
+  (iter (enumerating (n) 0 (>= n 3) () (values) (+ n 1))
     (begin n)))
 (test '(0 1 2 3)
   (iter (enumerating () (values)
@@ -265,19 +262,16 @@
                      (+ n 1))
         (collect item)))
 (test 6
-  (iter (for x in-list '(1 2 3))
+  (iter (for x (in-list '(1 2 3)))
         (collecting total 0 (+ total x) total)))
-(test 6
-  (iter (for x in-list '(1 2 3))
-        (folding total 0 (+ total x))))
-(test 2 (iter (for i up-from 0 3) (begin i)))
+(test 0
+  (iter (for x (in-list '()))
+        (collecting total 0 (+ total x) total)))
+(test 2 (iter (for i (up-from 0 3)) (begin i)))
 (test 'completed
-  (iter (for i up-from 0)
+  (iter (for i (up-from 0))
         (until (>= i 3))
     (begin 'completed)))
-(test 0
-  (iter (for x in-list '())
-        (folding total 0 (+ total x))))
 (test '(0 1 2 3)
   (iter (enumerating () (values)
                      state 0 #f
@@ -671,12 +665,19 @@
 (test '((1 x p) (1 x q) (2 y p) (2 y q)) (iter* (iter (for a in-list '(1 2)) (for b in-list '(x y))) (for c in-list '(p q)) (collect (list a b c))))
 (test '((1 x p) (1 y q) (2 x p) (2 y q)) (iter* (for a in-list '(1 2)) (iter (iter (for b in-list '(x y))) (for c in-list '(p q))) (collect (list a b c))))
 
-;; up-from and unfolding are drivers, so they may be iter members in iter and iter*.
+;; up-from and enumerating are drivers, so they may be iter members in iter and iter*.
 (test '((1 x) (2 y)) (iter (iter (up-from (a) 1 3)) (for b in-list '(x y)) (collect (list a b))))
 (test '((1 1) (2 2)) (iter (up-from (a) 1 3) (iter (up-from (b) 1 3)) (collect (list a b))))
-(test '(1 2 3) (iter (iter (unfolding (x) (values 1 (lambda (n) (> n 3)) (lambda (n) (+ n 1))))) (collect x)))
-(test '((1 a) (2 b) (3 c)) (iter (iter (unfolding (x) (values 1 (lambda (n) (> n 3)) (lambda (n) (+ n 1))))) (for y in-list '(a b c)) (collect (list x y))))
-(test '((1 1) (1 2) (2 1) (2 2)) (iter* (for a in-list '(1 2)) (iter (unfolding (x) (values 1 (lambda (n) (> n 2)) (lambda (n) (+ n 1))))) (collect (list a x))))
+(test '(1 2 3)
+  (iter (iter (enumerating (x) 1 (> x 3) () (values) (+ x 1))) (collect x)))
+(test '((1 a) (2 b) (3 c))
+  (iter (iter (enumerating (x) 1 (> x 3) () (values) (+ x 1)))
+        (for y (in-list '(a b c)))
+        (collect (list x y))))
+(test '((1 1) (1 2) (2 1) (2 2))
+  (iter* (for a (in-list '(1 2)))
+         (iter (enumerating (x) 1 (> x 2) () (values) (+ x 1)))
+         (collect (list a x))))
 (test '((1 x) (2 y)) (iter* (iter (for a in-list '(1 2)) (for b in-list '(x y))) (collect (list a b))))
 (test '((1 1) (2 1)) (iter* (for a in-list '(1 2)) (iter (up-from (b) 1 2)) (collect (list a b))))
 (test '((1 1)) (iter (for x in-list '(1 2 3)) (iter (up-from (b) 1 2)) (collect (list x b))))

@@ -4,7 +4,7 @@
   (export
     iter iter*
     define-iter-driver-clause define-iter-control-clause define-iter-collector-clause
-    enumerating unfolding collecting folding
+    enumerating collecting
     for while until finish-if
     in-list in-lists in-unfold in-vector in-vector-reverse
     in-string in-string-reverse in-port in-file in-generator
@@ -345,7 +345,7 @@
 ; 'iter' is a flat (clause block is spliced into the form) version of 'iterate'
 
 (define-syntax iter
-  (syntax-rules (=> begin iter let for enumerating unfolding when unless)
+  (syntax-rules (=> begin iter let for enumerating when unless)
     ; Anonymous strict iteration.
     ((iter (cname . cargs) . more)
      (iter 1 () (cname . cargs) . more))
@@ -375,8 +375,6 @@
      (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
     ((iter 1 (clause ...) (enumerating . args))
      (%syntax-error "an enumerating clause is a driver and cannot be the final clause; end with a collector clause"))
-    ((iter 1 (clause ...) (unfolding . args))
-     (%syntax-error "an unfolding clause is a driver and cannot be the final clause; end with a collector clause"))
     ; An ordinary iter form is a comprehension; its final clause is the collector.
     ((iter 1 (clause ...) (last-cname . last-cargs))
      (%iterate 0 (clause ... (for res last-cname . last-cargs))
@@ -444,42 +442,19 @@
     ((_ . rest)
      (%syntax-error "invalid driver clause phase"))))
 
-; General multi-state driver, with no normal-exit result fields.
+; General multi-state driver, with no normal-exit result fields.  Six arguments
+; leave out the outer variables and their initializer, which default to none.
 (define-syntax enumerating
   (syntax-rules (%as-ncc)
     ((enumerating %as-ncc (ovars oinit vars init test ivars iinit step)
                   next phase . rest)
      (%drivering %as-ncc
        (ovars oinit vars init test ivars iinit driver-step step () (values))
+       next phase . rest))
+    ((enumerating %as-ncc (vars init test ivars iinit step) next phase . rest)
+     (%drivering %as-ncc
+       (() (values) vars init test ivars iinit driver-step step () (values))
        next phase . rest))))
-
-; Public one-state unfolding clause. In state-as-item form, the initializer
-; returns seed, stop predicate, and successor; the state itself is yielded. In
-; mapped form it returns seed, stop predicate, mapper, and successor. The
-; predicate is tested before each item, and the successor computes the next
-; seed. Full 'enumerating' remains available for multi-state cases.
-(define-syntax unfolding
-  (syntax-rules (%as-ncc)
-    ;; State-as-item variant: init returns seed, stop predicate, successor.
-    ((unfolding %as-ncc ((state) init) . rest)
-     (%drivering %as-ncc
-       ((seed* p* g*) init
-        (state) seed*
-        (p* state)
-        () (values)
-        driver-step (g* state)
-        () (values))
-       . rest))
-    ;; Mapped variant: init returns seed, stop predicate, mapper, successor.
-    ((unfolding %as-ncc ((item state) init) . rest)
-     (%drivering %as-ncc
-       ((seed* p* f* g*) init
-        (state) seed*
-        (p* state)
-        (item) (f* state)
-        driver-step (g* state)
-        () (values))
-       . rest))))
 
 ; Simplification of 'iterating' for collector clauses
 (define-syntax %collecting-iterating
@@ -523,15 +498,6 @@
      (%collecting-iterating %as-ncc
        (ovars (%travels oinit) vars (%travels init) stop () (values) step-tag update (result) result-expr)
        next phase . rest))))
-
-; Public simplification of 'collecting': return the final value of one accumulator.
-; The sname argument is accepted for compatibility but no longer used; the step
-; label is generated.
-(define-syntax folding
-  (syntax-rules (%as-ncc)
-    ((folding %as-ncc ((result) state init step) . rest)
-     (collecting %as-ncc ((result) state init step state) . rest))))
-
 
 ; A control clause keeps the iteration at control level: in a strict iter form it
 ; advances 1 -> 2 and remains at 2; in unrestricted internal use it preserves the
@@ -691,31 +657,33 @@
   ((in-unfold (item) p f g seed)
    (in-unfold (item state) p f g seed))
   ((in-unfold (item state) p f g seed)
-   (unfolding (item state) (values seed p f g))))
+   (enumerating
+     (p* f* g*) (values p f g)
+     (state) seed
+     (p* state)
+     (item) (f* state)
+     (g* state))))
 
 (define-named-control-clause in-list ()
   ((in-list (var) lst . more)
    (in-list (var l) lst . more))
-  ((in-list (var l) lst)
-   (unfolding (var l)
-     (let ((seed lst))
-       (values seed
-               (lambda (l) (not (pair? l)))
-               car
-               cdr))))) ; l is the unfold seed
+  ((in-list (var l) lst)       ; l is the iteration state
+   (enumerating
+     (l) lst
+     (not (pair? l))
+     (var) (car l)
+     (cdr l))))
 
 (define-named-control-clause in-lists ()
   ((in-lists (var) . more)
    (in-lists (var ll) . more))
   ((in-lists (var ll) lol)
-   (unfolding (var ll)
-     (let ((seed lol))
-       (values seed
-               (lambda (ll)
-                 (let lp ((ls ll)) ; an inlined ANY
-                   (and (pair? ls) (if (null? (car ls)) #t (lp (cdr ls))))))
-               (lambda (ll) (map car ll))
-               (lambda (ll) (map cdr ll)))))))
+   (enumerating
+     (ll) lol
+     (let lp ((ls ll))         ; an inlined ANY
+       (and (pair? ls) (if (null? (car ls)) #t (lp (cdr ls)))))
+     (var) (map car ll)
+     (map cdr ll))))
 
 (define-named-control-clause in-vector ()
   ((in-vector (var) vec . more)
@@ -725,14 +693,12 @@
   ((in-vector (var i) vec from)
    (in-vector (var i) vec from #f))
   ((in-vector (var i) vec from to)
-   (unfolding (var i)
-     (let* ((v vec)
-            (e (or to (vector-length v)))
-            (seed from))
-       (values seed
-               (lambda (i) (>= i e))
-               (lambda (i) (vector-ref v i))
-               (lambda (i) (+ i 1)))))))
+   (enumerating
+     (v e) (let ((v vec)) (values v (or to (vector-length v))))
+     (i) from
+     (>= i e)
+     (var) (vector-ref v i)
+     (+ i 1))))
 
 (define-named-control-clause in-vector-reverse ()
   ((in-vector-reverse (var) vec . more)
@@ -742,14 +708,12 @@
   ((in-vector-reverse (var i) vec from)
    (in-vector-reverse (var i) vec from #f))
   ((in-vector-reverse (var i) vec from to)
-   (unfolding (var i)
-     (let* ((v vec)
-            (f from)
-            (seed (- (or to (vector-length v)) 1)))
-       (values seed
-               (lambda (i) (< i f))
-               (lambda (i) (vector-ref v i))
-               (lambda (i) (- i 1)))))))
+   (enumerating
+     (v f e) (let ((v vec)) (values v from (or to (vector-length v))))
+     (i) (- e 1)
+     (< i f)
+     (var) (vector-ref v i)
+     (- i 1))))
 
 (define-named-control-clause in-string ()
   ((in-string (var) str . more)
@@ -759,14 +723,12 @@
   ((in-string (var i) str from)
    (in-string (var i) str from #f))
   ((in-string (var i) str from to)
-   (unfolding (var i)
-     (let* ((s str)
-            (e (or to (string-length s)))
-            (seed from))
-       (values seed
-               (lambda (i) (>= i e))
-               (lambda (i) (string-ref s i))
-               (lambda (i) (+ i 1)))))))
+   (enumerating
+     (s e) (let ((s str)) (values s (or to (string-length s))))
+     (i) from
+     (>= i e)
+     (var) (string-ref s i)
+     (+ i 1))))
 
 (define-named-control-clause in-string-reverse ()
   ((in-string-reverse (var) str . more)
@@ -776,14 +738,12 @@
   ((in-string-reverse (var i) str from)
    (in-string-reverse (var i) str from #f))
   ((in-string-reverse (var i) str from to)
-   (unfolding (var i)
-     (let* ((s str)
-            (f from)
-            (seed (- (or to (string-length s)) 1)))
-       (values seed
-               (lambda (i) (< i f))
-               (lambda (i) (string-ref s i))
-               (lambda (i) (- i 1)))))))
+   (enumerating
+     (s f e) (let ((s str)) (values s from (or to (string-length s))))
+     (i) (- e 1)
+     (< i f)
+     (var) (string-ref s i)
+     (- i 1))))
 
 (define-named-control-clause in-port ()
   ((in-port (var) . more)
@@ -795,15 +755,12 @@
   ((in-port (var la) port reader)
    (in-port (var la) port reader eof-object?))
   ((in-port (var la) port reader eof?)
-   (unfolding (var la)
-     (let* ((port* port)
-            (reader* reader)
-            (eof-pred eof?)
-            (seed (reader* port*)))
-       (values seed
-               eof-pred
-               (lambda (datum) datum)
-               (lambda (datum) (reader* port*)))))))
+   (enumerating
+     (p r e?) (values port reader eof?)
+     (la) (r p)
+     (e? la)
+     (var) la
+     (r p))))
 
 (define-named-control-clause in-file ()
   ((in-file (var) . more)
@@ -813,10 +770,10 @@
   ((in-file (var la) file reader)
    (in-file (var la) file reader eof-object?))
   ((in-file (var la) file reader eof?)
-   (%drivering 
+   (%drivering
      (p r e?) (let ((port (open-input-file file))) (values port reader eof?))
      (la) (r p)
-     (e? la) 
+     (e? la)
      (var) la
      la (r p) ; NB: la is used as a step tag
      (dummy) (close-input-port p))))
@@ -830,16 +787,14 @@
   ((in-generator (var value) generator)
    (in-generator (var value) generator eof-object?))
   ((in-generator (var value) generator eof?)
-   (unfolding (var value)
-     (let* ((source* generator)
-            (eof-pred eof?)
-            (seed (source*)))
-       (values seed
-               eof-pred
-               (lambda (value) value)
-               (lambda (value) (source*)))))))
+   (enumerating
+     (g e?) (values generator eof?)
+     (value) (g)
+     (e? value)
+     (var) value
+     (g))))
 
-;in-input-string *    
+;in-input-string *
 
 (define-named-control-clause in-progression ()
   ((in-progression () arg . more)
@@ -847,35 +802,26 @@
   ((in-progression (var) arg . more)
    (in-progression (var n) arg . more))
   ((in-progression (var n) from succ by)
-   (unfolding (var n)
-     (let* ((successor succ)
-            (increment by)
-            (seed from))
-       (values seed
-               (lambda (n) #f)
-               (lambda (n) n)
-               (lambda (n) (successor n increment))))))
+   (enumerating
+     (f b) (values succ by)
+     (n) from
+     #f                        ; unbounded
+     (var) n
+     (f n b)))
   ((in-progression (var n) from succ by pred)
-   (unfolding (var n)
-     (let* ((successor succ)
-            (increment by)
-            (continue? pred)
-            (seed from))
-       (values seed
-               (lambda (n) (not (continue? n)))
-               (lambda (n) n)
-               (lambda (n) (successor n increment))))))
+   (enumerating
+     (f b p) (values succ by pred)
+     (n) from
+     (not (p n))
+     (var) n
+     (f n b)))
   ((in-progression (var n) from succ by cmp lim)
-   (unfolding (var n)
-     (let* ((successor succ)
-            (increment by)
-            (compare? cmp)
-            (limit lim)
-            (seed from))
-       (values seed
-               (lambda (n) (not (compare? n limit)))
-               (lambda (n) n)
-               (lambda (n) (successor n increment)))))))
+   (enumerating
+     (f b c l) (values succ by cmp lim)
+     (n) from
+     (not (c n l))
+     (var) n
+     (f n b))))
 
 (define-named-control-clause in-iota ()
   ((in-iota () . more)
@@ -892,7 +838,7 @@
      (n i) (values start 0)
      (>= i c)
      (var) n
-     (values (+ n s) (+  i 1)))))
+     (values (+ n s) (+ i 1)))))
 
 (define-named-control-clause in-range ()
   ((in-range () . more)
@@ -904,14 +850,12 @@
   ((in-range (var n) start end)
    (in-range (var n) start end 1))
   ((in-range (var n) start end step)
-   (unfolding (var n)
-     (let* ((increment step)
-            (last (- end increment))
-            (seed start))
-       (values seed
-               (lambda (n) (> n last))
-               (lambda (n) n)
-               (lambda (n) (+ n increment)))))))
+   (enumerating
+     (s last) (let ((s step)) (values s (- end s)))
+     (n) start
+     (> n last)
+     (var) n
+     (+ n s))))
 
 (define-named-control-clause up-from () ; foof-loop
   ((up-from () . more)
@@ -922,14 +866,13 @@
    (up-from (var) from +inf.0))
   ((up-from (var) from to)
    (up-from (var) from to 1))
-  ((up-from (var) from to by)
-   (unfolding (var)
-     (let* ((limit to)
-            (increment by)
-            (seed from))
-       (values seed
-               (lambda (n) (>= n limit))
-               (lambda (n) (+ n increment)))))))
+  ((up-from (var) from to by)   ; the value is the state; no item bindings
+   (enumerating
+     (lim inc) (values to by)
+     (var) from
+     (>= var lim)
+     () (values)
+     (+ var inc))))
 
 (define-named-control-clause down-from () ; foof-loop
   ((down-from () . more)
@@ -941,13 +884,12 @@
   ((down-from (var) from to)
    (down-from (var) from to 1))
   ((down-from (var) from to by)
-   (unfolding (var)
-     (let* ((limit to)
-            (increment by)
-            (seed (- from increment)))
-       (values seed
-               (lambda (n) (< n limit))
-               (lambda (n) (- n increment)))))))
+   (enumerating
+     (lim inc) (values to by)
+     (var) (- from inc)
+     (< var lim)
+     () (values)
+     (- var inc))))
 
 ; TODO: first-then unlimited scanner generating x y y y ... from x and y 
 
@@ -1039,8 +981,8 @@
 ; The boolean/value collectors use a loop test to stop evaluating their item
 ; expression as soon as the answer is determined.  collect-first and
 ; collect-last take an explicit empty-input default.  collect-and uses the
-; empty-conjunction identity #t. collect-fold is the user-level counterpart
-; to folding and follows the SRFI-1 fold argument order: (kons item accumulator).
+; empty-conjunction identity #t.
+; collect-fold follows the SRFI-1 fold argument order: (kons item accumulator).
 
 (define-named-control-clause collect-any? ()
   ((collect-any? (var) elt)
@@ -1120,7 +1062,7 @@
 ; anding
 
 (define-syntax iter*
-  (syntax-rules (begin iter let for enumerating unfolding when unless)
+  (syntax-rules (begin iter let for enumerating when unless)
     ; An iter* needs at least one driver clause and a collector clause, so
     ; the empty form is a syntax error rather than an unspecified value.
     ((iter*) (%syntax-error "iter* requires a driver clause and a collector clause"))
@@ -1136,8 +1078,6 @@
      (%syntax-error "a for clause is a driver and cannot be the final clause; end with a collector clause"))
     ((iter* clause ... (enumerating . args))
      (%syntax-error "an enumerating clause is a driver and cannot be the final clause; end with a collector clause"))
-    ((iter* clause ... (unfolding . args))
-     (%syntax-error "an unfolding clause is a driver and cannot be the final clause; end with a collector clause"))
     ; one let clause and nothing else: no driver and no collector
     ((iter* (let . args))
      (%syntax-error "iter* requires a driver clause and a collector clause"))

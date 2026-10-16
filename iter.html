@@ -349,10 +349,10 @@
 </p>
 <pre><code>(define-iter-driver-clause in-below ()
   ((for v (in-below n))
-   (enumerating (limit) n
-                (i) 0
+   (enumerating limit n
+                i 0
                 (&gt;= i limit)
-                (v) i
+                v i
                 (+ i 1))))
 
 (define-iter-collector-clause sum-of-squares ()
@@ -394,8 +394,8 @@
         (values (string-ref s i) 1)))
   (define-iter-driver-clause in-escaped-string ()
     ((for ch (in-escaped-string source))
-     (enumerating (s) source
-                  (i) 0
+     (enumerating s source
+                  i 0
                   (&gt;= i (string-length s))
                   (ch skip) (next-char s i)
                   (+ i skip))))
@@ -722,8 +722,7 @@
       <code>collect-first</code>, <code>collect-last</code>, <code>collect-fold</code>,
       <code>collect-accumulator</code>, and <code>collect-string</code>;</li>
   <li>the <code>iter*</code>-specific clause <code>let</code>;</li>
-  <li>the primitive clauses <code>enumerating</code>, <code>unfolding</code>,
-      <code>collecting</code>, and <code>folding</code>; and</li>
+  <li>the primitive clauses <code>enumerating</code> and <code>collecting</code>; and</li>
   <li>the clause definition forms <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code>.</li>
 </ul>
 
@@ -740,7 +739,7 @@
 <p>
   The three common clause categories are driver clauses, control clauses, and collector
   clauses, as defined in <a href="#design">Design</a>. A driver clause is any clause that enumerates values: a <code>for</code> clause, an
-  <code>enumerating</code> or <code>unfolding</code> form, an <code>iter</code> group, or a use of a
+  <code>enumerating</code> form, an <code>iter</code> group, or a use of a
   driver clause defined with <code>define-iter-driver-clause</code> that expands to one of these. Membership in an
   <code>iter</code> group is decided by what a clause does, not by its surface name. The control clauses and collector clauses are listed
   in <a href="#control">Control clauses</a> and <a href="#collection">Collector clauses</a>.
@@ -934,7 +933,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   The following entries describe driver clauses introduced by <code>for</code>. In each entry,
   the enumerator specifies the source or rule for producing successive values; the complete
   <code>for</code> form is the driver clause. The general driver clauses
-  <code>enumerating</code> and <code>unfolding</code> are described below.
+  <code>enumerating</code> is described below.
 </p>
 
 <p>
@@ -1086,7 +1085,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 <p>
   Groups one or more driver clauses and is itself a driver clause. Its members are taken in order
   at the group's nesting level, and a member may be any driver clause: <code>for</code>,
-  <code>enumerating</code>, <code>unfolding</code>, a driver clause defined with
+  <code>enumerating</code>, a driver clause defined with
   <code>define-iter-driver-clause</code>, or a nested <code>iter</code> clause. Membership is decided
   by what a clause does, not by its surface name. Every member must be a driver clause: a control
   clause, a collector clause, a <code>let</code> clause, a begin control, or an empty group is a
@@ -1394,7 +1393,12 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <p class="entry"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>outer variables&hairsp;</i>⟩<code> </code>⟨<i>outer initializer&hairsp;</i>⟩<br/> 
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>outer variables&hairsp;</i>⟩<code> </code>⟨<i>outer initializer&hairsp;</i>⟩<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>item variables&hairsp;</i>⟩<code> </code>⟨<i>item initializer&hairsp;</i>⟩<br/>
+&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
+<p class="entry"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>item variables&hairsp;</i>⟩<code> </code>⟨<i>item initializer&hairsp;</i>⟩<br/>
@@ -1410,36 +1414,25 @@ This way only the names supplied by the user need to be distinct, which is easie
   ⟨<i>stop test&hairsp;</i>⟩ is evaluated; if it is true, the driver is exhausted. Otherwise
   ⟨<i>item initializer&hairsp;</i>⟩ establishes the item bindings, and
   ⟨<i>step expression&hairsp;</i>⟩ computes the next iteration state when the traversal continues.
+  The second form leaves out the outer variables and their initializer; a driver that has no
+  outer state to bind writes the four remaining parts alone.
 </p>
 
 <p>
   The outer and state initializers refer to outer bindings, not to this driver's variables. The
   stop test and the item initializer are access-restricted: they can refer to the iteration state
-  variables but not to the per-item variables. The step expression can refer to both.
-</p>
-<p class="entry"><code>(<b>unfolding</b> (</code>⟨<i>state&hairsp;</i>⟩<code>) </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">driver clause</span><br/>
-                 <code>(<b>unfolding</b> (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">driver clause</span></p>
-
-<p>
-  A one-seed driver. ⟨<i>initializer&hairsp;</i>⟩ is evaluated once per driver entry and returns
-  multiple values. In the one-binding form, it returns the initial seed, a stop predicate, and a
-  successor procedure. If the stop predicate accepts the current seed, the driver ends;
-  otherwise the seed is bound to ⟨<i>state&hairsp;</i>⟩, and the successor is called after the
-  pass to produce the next seed. In the two-binding form, ⟨<i>initializer&hairsp;</i>⟩ returns
-  the seed, a stop predicate, a get-item procedure, and a successor. On a continuing pass, the get-item procedure is
-  applied to the current seed to produce the item bound to ⟨<i>item&hairsp;</i>⟩, and the
-  current seed is bound to ⟨<i>state&hairsp;</i>⟩. The initializer has the scope of a driver
-  initializer, so the procedures it returns cannot refer to this driver's own variables.
+  variables but not to the per-item variables. The step expression can refer to both. An empty
+  ⟨<i>item variables&hairsp;</i>⟩ list yields the iteration state itself, as
+  <code>up-from</code> does.
 </p>
 
-<pre><code>(iter (unfolding (item seed)
-        (values 0
-                (lambda (seed) (&gt;= seed 3))
-                (lambda (seed) (* 10 (+ seed 1)))
-                (lambda (seed) (+ seed 1))))
-      (collect (list item seed)))
-  &rArr; ((10 0) (20 1) (30 2))</code></pre>
-
+<pre><code>(iter (enumerating
+        l '(1 2 3)
+        (not (pair? l))
+        x (car l)
+        (cdr l))
+      (collect x))
+  &rArr; (1 2 3)</code></pre>
 
 <p class="entry"><code>(<b>collecting</b> </code><span class="category">collector clause</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
@@ -1464,20 +1457,6 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collecting total 0 (+ total x) total))
   &rArr; 6</code></pre>
 
-<p class="entry"><code>(<b>folding</b> </code><span class="category">collector clause</span><br/> 
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variable&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
-
-<p>
-  A one-state simplification of <code>collecting</code> whose state variable is also its result.
-  It returns the final state, or the initial state if no item reaches the collector.
-  ⟨<i>state initializer&hairsp;</i>⟩ is form-restricted, as in <code>collecting</code>.
-</p>
-
-<pre><code>(iter (for x (in-list '(1 2 3)))
-      (folding total 0 (+ total x)))
-  &rArr; 6</code></pre>
-
 <h3 id="advanced">Advanced examples</h3>
 
 <h4>Lockstep drivers with a filter</h4>
@@ -1498,7 +1477,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 <h4>Parallel drivers and nested forms</h4>
 
 <pre><code>(iter* (iter (for i (up-from 0 4))
-                    (for j (up-from 5 9)))
+             (for j (up-from 5 9)))
        (when (odd? i))
        (for k (up-from 0 2))
        (collect (list i j k)))
@@ -1537,8 +1516,8 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
-  Defines a driver clause. Each expansion is a driver form: an <code>unfolding</code> or
-  <code>enumerating</code> form, an <code>iter</code> group, or another driver clause. A clause
+  Defines a driver clause. Each expansion is a driver form: an <code>enumerating</code> form,
+  an <code>iter</code> group, or another driver clause. A clause
   pattern may use the direct form
   <code>(</code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>variable spec&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>)</code>
   or either <code>for</code> spelling,
@@ -1553,11 +1532,12 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <pre><code>(define-iter-driver-clause in-squares ()
   ((for v (in-squares n))
-   (unfolding (v i)
-     (values 0
-             (lambda (i) (&gt;= i n))
-             (lambda (i) (* i i))
-             (lambda (i) (+ i 1))))))
+   (enumerating
+     limit n
+     i 0
+     (&gt;= i limit)
+     v (* i i)
+     (+ i 1))))
 
 (iter (for x (in-squares 4))
       (collect x))
@@ -1582,9 +1562,9 @@ This way only the names supplied by the user need to be distinct, which is easie
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
-  Defines a collector clause. Each expansion is a collector clause: a <code>collecting</code> or
-  <code>folding</code> form, one of the collectors of
-  <a href="#collection">Collector clauses</a>, or another collector clause defined with this
+  Defines a collector clause. Each expansion is a collector clause: a <code>collecting</code>
+  form, one of the collectors of <a href="#collection">Collector clauses</a>, or another
+  collector clause defined with this
   form. The surrounding <code>iter</code> or <code>iter*</code> form supplies the name of the
   result, so the expansion does not write one, and the clause is used as the terminal clause of
   <code>iter</code> or <code>iter*</code>. The scope rules of the expansion apply as they do
@@ -1593,10 +1573,12 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <pre><code>(define-iter-driver-clause even-numbers-below ()
   ((even-numbers-below (n) limit)
-   (unfolding (n)
-     (values 0
-             (lambda (n) (&gt;= n limit))
-             (lambda (n) (+ n 2))))))
+   (enumerating
+     bound limit
+     n 0
+     (&gt;= n bound)
+     () (values)
+     (+ n 2))))
 
 (define-iter-collector-clause sum-of-squares ()
   ((sum-of-squares value)
@@ -1611,24 +1593,24 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <p>
-  A collector clause may equally be defined in terms of another collector. These two collect the
-  words of a list into one string, the first through <code>folding</code> and the second through
-  the built-in <code>collect-string</code>:
+  An expansion need not be a <code>collecting</code> form: any collector clause will do. These
+  two collect the words of a list into one string, the first through <code>collecting</code> and
+  the second through the built-in <code>collect-string</code>:
 </p>
 
-<pre><code>(define-iter-collector-clause join-folding ()
-  ((join-folding word)
-   (folding text "" (string-append text word))))
+<pre><code>(define-iter-collector-clause join-collecting ()
+  ((join-collecting word)
+   (collecting text "" (string-append text word) text)))
 
-(define-iter-collector-clause join-collecting ()
-  ((join-collecting word) (collect-string word)))
-
-(iter (for w (in-list '("a" "b" "c")))
-      (join-folding w))
-  &rArr; "abc"
+(define-iter-collector-clause join-written ()
+  ((join-written word) (collect-string word)))
 
 (iter (for w (in-list '("a" "b" "c")))
       (join-collecting w))
+  &rArr; "abc"
+
+(iter (for w (in-list '("a" "b" "c")))
+      (join-written w))
   &rArr; "abc"</code></pre>
 
 <h4 id="collect-average-example">A two-state collector: <code>collect-average</code></h4>
@@ -1763,7 +1745,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 <h3 id="iter-clause-with-a-nested-driver">Iter clause with a nested driver</h3>
 
 <pre><code>(iter* (iter (for i (up-from 0 4))
-                    (for j (up-from 5 9)))
+             (for j (up-from 5 9)))
        (for k (up-from 0 i))
        (collect (list i j k)))</code></pre>
 
@@ -1974,7 +1956,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   <tr><td><code>:char-range</code></td><td>None</td><td>Traverse the code points with <code>in-range</code>.</td></tr>
   <tr><td><code>:range</code>, <code>:real-range</code></td><td><code>in-range</code>, <code>up-from</code>, <code>down-from</code></td><td></td></tr>
   <tr><td><code>:port</code></td><td><code>in-port</code>, <code>in-file</code></td><td>SRFI 42 has no file generator; <code>:lines-of-file</code> is one of its suggested extensions.</td></tr>
-  <tr><td><code>:do</code></td><td><code>enumerating</code></td><td>The same parts: outer bindings, loop state, a test, item bindings, and the step. The test stops the driver, where SRFI 42's continues it. <code>unfolding</code> is the one-state case.</td></tr>
+  <tr><td><code>:do</code></td><td><code>enumerating</code></td><td>The same parts: outer bindings, loop state, a test, item bindings, and the step. The test stops the driver, where SRFI 42's continues it. Six arguments leave out the outer bindings.</td></tr>
   <tr><td><code>:let</code></td><td><code>let</code> clause</td><td>Only in <code>iter*</code>.</td></tr>
   <tr><td><code>:while</code>, <code>:until</code></td><td><code>while</code>, <code>until</code> controls</td><td></td></tr>
   <tr><td><code>:parallel</code>, index variable</td><td>An <code>iter</code> group, or an extra <code>up-from</code> driver</td><td>Drivers advance together.</td></tr>
