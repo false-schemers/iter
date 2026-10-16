@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>SRFI ???: Iteration with iter and iter*</title>
+    <title>SRFI 999: Iteration with iter and iter*</title>
     <link href="/favicon.png" rel="icon" sizes="192x192" type="image/png">
     <link rel="stylesheet" href="https://srfi.schemers.org/srfi.css" type="text/css">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,8 @@
   </head>
 <body>
 
-<h1><a href="https://srfi.schemers.org/"><img class="srfi-logo" src="https://srfi.schemers.org/srfi-logo.svg" alt="SRFI surfboard logo" /></a>???: Iteration with <code>iter</code> and <code>iter*</code></h1>
+<h1><a href="https://srfi.schemers.org/"><img class="srfi-logo" src="https://srfi.schemers.org/srfi-logo.svg" alt="SRFI surfboard logo" /></a>
+SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 
 <p>by ???</p>
 
@@ -65,23 +66,13 @@
       <li><a href="#defining-clauses">Defining new clause types</a></li>
     </ul>
   </li>
-  <li><a href="#appendix">Appendix: Sample expansions</a>
-    <!-- ul>
-      <li><a href="#lockstep-enumeration-with-iter">Lockstep enumeration with <code>iter</code></a></li>
-      <li><a href="#nested-enumeration-with-iter-star">Nested enumeration with <code>iter*</code></a></li>
-      <li><a href="#filtering-with-unless">Filtering with <code>unless</code></a></li>
-      <li><a href="#early-return-with-finish-if">Early return with <code>finish-if</code></a></li>
-      <li><a href="#iter-clause-with-a-nested-driver">Iter clause with a nested driver</a></li>
-      <li><a href="#product-collection">Product collection</a></li>
-      <li><a href="#filtered-product-collection">Filtered product collection</a></li>
-      <li><a href="#nested-minimum-collection">Nested minimum collection</a></li>
-    </ul -->
-  </li>
-  <li><a href="#appendix-history">Appendix: History</a>
-  </li>
-  <li><a href="#appendix-comparison">Appendix: Qualitative comparison</a>
-  </li>
-  <li><a href="#appendix-srfi42">Appendix: Relation to eager comprehensions</a>
+  <li><a href="#appendices">Appendices</a>
+    <ul>
+      <li><a href="#appendix-expansions">Appendix 1: Sample expansions</a></li>
+      <li><a href="#appendix-history">Appendix 2: History</a></li>
+      <li><a href="#appendix-comparison">Appendix 3: Qualitative comparison</a></li>
+      <li><a href="#appendix-srfi42">Appendix 4: Relation to eager comprehensions</a></li>
+    </ul>
   </li>
   <li><a href="#implementation">Implementation</a>
   </li>
@@ -419,7 +410,7 @@
   </li>
   <li>
     There is no dispatching driver like SRFI 42&rsquo;s <code>:</code>, and no counterpart of
-    <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix: Relation to eager
+    <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix 4: Relation to eager
     comprehensions</a> compares the two designs clause by clause.
   </li>
   <li>
@@ -470,7 +461,7 @@
   side effects. Clause definitions delegate to established driver or collector forms, so a clause
   definition does not need a numeric phase annotation. The design favors a small common
   vocabulary and a readily stated ordering protocol over the broader grammars of some existing
-  loop languages. <a href="#appendix-comparison">Appendix: Qualitative comparison</a> sets this
+  loop languages. <a href="#appendix-comparison">Appendix 3: Qualitative comparison</a> sets this
   profile against those facilities.
 </p>
 
@@ -699,31 +690,55 @@
 <h3 id="library">Library interface</h3>
 
 <p>
-  Upon finalization the library will be named <code>(srfi ???)</code>. The sample R7RS and R6RS
+  Upon finalization the library will be named <code>(srfi 999)</code>. The sample R7RS and R6RS
   libraries use the provisional name <code>(iter)</code>. The library exports:
 </p>
 
 <ul>
-  <li>the iteration forms <code>iter</code> and <code>iter*</code>;</li>
-  <li>the <code>for</code> driver clause, which introduces enumerator-based drivers;</li>
-  <li>the <code>iter</code> clause, which groups driver clauses;</li>
-  <li>the enumerators <code>in-list</code>, <code>in-lists</code>, <code>in-unfold</code>,
-      <code>in-vector</code>, <code>in-vector-reverse</code>, <code>in-string</code>,
-      <code>in-string-reverse</code>, <code>in-port</code>, <code>in-file</code>,
-      <code>in-generator</code>, <code>in-progression</code>, <code>in-iota</code>,
-      <code>in-range</code>, <code>up-from</code>, and <code>down-from</code>;</li>
-  <li>the controls <code>while</code>, <code>until</code>, <code>when</code>, <code>unless</code>,
-      <code>begin</code>, and <code>finish-if</code>;</li>
-  <li>the collectors <code>collect</code>, <code>collect-reverse</code>,
-      <code>collect-append</code>, <code>collect-append-reverse</code>,
-      <code>collect-vector</code>, <code>collect-sum</code>, <code>collect-product</code>,
-      <code>collect-min</code>, <code>collect-max</code>, <code>collect-any?</code>,
-      <code>collect-or</code>, <code>collect-every?</code>, <code>collect-and</code>,
-      <code>collect-first</code>, <code>collect-last</code>, <code>collect-fold</code>,
-      <code>collect-accumulator</code>, <code>collect-string</code>, and <code>else</code>;</li>
-  <li>the <code>iter*</code>-specific clause <code>let</code>;</li>
-  <li>the primitive clauses <code>enumerating</code> and <code>collecting</code>; and</li>
-  <li>the clause definition forms <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code>.</li>
+  <li>the iteration forms <a href="#iter"><code>iter</code></a> and <a href="#iter-star"><code>iter*</code></a>;</li>
+  <li>the <a href="#for"><code>for</code></a> driver clause, which introduces enumerator-based drivers;</li>
+  <li>the <a href="#iter-clause"><code>iter</code></a> clause, which groups driver clauses;</li>
+  <li>the enumerators <a href="#in-list"><code>in-list</code></a>,
+      <a href="#in-lists"><code>in-lists</code></a>,
+      <a href="#in-unfold"><code>in-unfold</code></a>,
+      <a href="#in-vector"><code>in-vector</code></a>,
+      <a href="#in-vector-reverse"><code>in-vector-reverse</code></a>,
+      <a href="#in-string"><code>in-string</code></a>,
+      <a href="#in-string-reverse"><code>in-string-reverse</code></a>,
+      <a href="#in-port"><code>in-port</code></a>, <a href="#in-file"><code>in-file</code></a>,
+      <a href="#in-generator"><code>in-generator</code></a>,
+      <a href="#in-progression"><code>in-progression</code></a>,
+      <a href="#in-iota"><code>in-iota</code></a>, <a href="#in-range"><code>in-range</code></a>,
+      <a href="#up-from"><code>up-from</code></a>,
+      and <a href="#down-from"><code>down-from</code></a>;</li>
+  <li>the controls <a href="#while"><code>while</code></a>,
+      <a href="#until"><code>until</code></a>, <a href="#when"><code>when</code></a>,
+      <a href="#unless"><code>unless</code></a>, <a href="#begin-control"><code>begin</code></a>,
+      and <a href="#finish-if"><code>finish-if</code></a>;</li>
+  <li>the collectors <a href="#collect"><code>collect</code></a>,
+      <a href="#collect-reverse"><code>collect-reverse</code></a>,
+      <a href="#collect-append"><code>collect-append</code></a>,
+      <a href="#collect-append-reverse"><code>collect-append-reverse</code></a>,
+      <a href="#collect-vector"><code>collect-vector</code></a>,
+      <a href="#collect-sum"><code>collect-sum</code></a>,
+      <a href="#collect-product"><code>collect-product</code></a>,
+      <a href="#collect-min"><code>collect-min</code></a>,
+      <a href="#collect-max"><code>collect-max</code></a>,
+      <a href="#collect-any?"><code>collect-any?</code></a>,
+      <a href="#collect-or"><code>collect-or</code></a>,
+      <a href="#collect-every?"><code>collect-every?</code></a>,
+      <a href="#collect-and"><code>collect-and</code></a>,
+      <a href="#collect-first"><code>collect-first</code></a>,
+      <a href="#collect-last"><code>collect-last</code></a>,
+      <a href="#collect-fold"><code>collect-fold</code></a>,
+      <a href="#collect-accumulator"><code>collect-accumulator</code></a>,
+      <a href="#collect-string"><code>collect-string</code></a>,
+      <a href="#begin-collector"><code>begin</code></a>, and <a href="#else"><code>else</code></a>;</li>
+  <li>the <a href="#iter-star"><code>iter*</code></a>-specific clause <a href="#let"><code>let</code></a>;</li>
+  <li>the primitive clauses <a href="#enumerating"><code>enumerating</code></a> and <a href="#collecting"><code>collecting</code></a>; and</li>
+  <li>the clause definition forms <a href="#define-iter-driver-clause"><code>define-iter-driver-clause</code></a>,
+      <a href="#define-iter-control-clause"><code>define-iter-control-clause</code></a>,
+      and <a href="#define-iter-collector-clause"><code>define-iter-collector-clause</code></a>.</li>
 </ul>
 
 <p>
@@ -755,7 +770,7 @@
 
 <h4>The <code>iter</code> form</h4>
 
-<p class="entry"><code>(<b>iter</b> </code>⟨<i>driver clause&hairsp;</i>⟩<code><sup>+</sup> </code>⟨<i>control clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
+<p class="entry" id="iter"><code>(<b>iter</b> </code>⟨<i>driver clause&hairsp;</i>⟩<code><sup>+</sup> </code>⟨<i>control clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
 
 <p>
   An <code>iter</code> form has one or more driver clauses, zero or more control clauses, and one
@@ -790,7 +805,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <h4>The <code>iter*</code> form</h4>
 
-<p class="entry"><code>(<b>iter*</b> </code>⟨<i>binding clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>driver clause&hairsp;</i>⟩<code> </code>⟨<i>clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
+<p class="entry" id="iter-star"><code>(<b>iter*</b> </code>⟨<i>binding clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>driver clause&hairsp;</i>⟩<code> </code>⟨<i>clause&hairsp;</i>⟩<code><sup>*</sup> </code>⟨<i>collector clause&hairsp;</i>⟩<code>)</code><span class="category">syntax</span></p>
 
 <p>
   An <code>iter*</code> form has at least one driver clause and one terminal collector clause.
@@ -911,7 +926,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <p>In this specification, <code>for</code> has no standalone iteration form; it is used as a driver clause.</p>
 
-<p class="entry"><code>(<b>for</b> </code>⟨<i>variable spec&hairsp;</i>⟩<code> (</code>⟨<i>enumerator&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<code><sup>*</sup>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="for"><code>(<b>for</b> </code>⟨<i>variable spec&hairsp;</i>⟩<code> (</code>⟨<i>enumerator&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<code><sup>*</sup>))</code><span class="category">driver clause</span><br/>
                  <code>(<b>for</b> </code>⟨<i>variable spec&hairsp;</i>⟩<code> </code>⟨<i>enumerator&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<code><sup>*</sup>)</code><span class="category">driver clause</span></p>
 
 <p>
@@ -940,7 +955,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   The arguments of a driver clause are initializers, evaluated when the driver is entered. They follow <code>let</code> scope, or <code>let*</code> scope in <code>iter*</code>, as described under <a href="#scope">Scope and effects</a>: they see outside values of the names the driver will bind, not its own iteration values. In <code>iter*</code>, they can also see the variables of earlier clauses.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-list"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>rest&hairsp;</i>⟩<code>) (<b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
   ⟨<i>list&hairsp;</i>⟩ must be a proper list. Yields its elements in order and terminates at
@@ -948,7 +963,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   list, including the pair whose car is the current item.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>heads&hairsp;</i>⟩<code> (<b>in-lists</b> </code>⟨<i>lists&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-lists"><code>(for </code>⟨<i>heads&hairsp;</i>⟩<code> (<b>in-lists</b> </code>⟨<i>lists&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>heads&hairsp;</i>⟩<code> </code>⟨<i>tails&hairsp;</i>⟩<code>) (<b>in-lists</b> </code>⟨<i>lists&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
   ⟨<i>lists&hairsp;</i>⟩ must be a nonempty proper list of proper lists. Yields a list
@@ -957,7 +972,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   lists.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-unfold</b> </code>⟨<i>stop?&hairsp;</i>⟩<code> </code>⟨<i>get-item&nbsp;procedure&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-unfold"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-unfold</b> </code>⟨<i>stop?&hairsp;</i>⟩<code> </code>⟨<i>get-item&nbsp;procedure&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-unfold</b> </code>⟨<i>stop?&hairsp;</i>⟩<code> </code>⟨<i>get-item&nbsp;procedure&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
   Evaluates the procedure expressions and ⟨<i>seed&hairsp;</i>⟩ once per driver entry. Before
@@ -967,14 +982,14 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   yielded in forward state-generation order; no reversal is performed.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-vector</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-vector"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-vector</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>index&hairsp;</i>⟩<code>) (<b>in-vector</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Scans forward through the half-open slice [⟨<i>from&hairsp;</i>⟩, ⟨<i>to&hairsp;</i>⟩). The
   defaults are 0 and the vector length. The two-variable form also binds the zero-based index.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-vector-reverse</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-vector-reverse"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-vector-reverse</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>index&hairsp;</i>⟩<code>) (<b>in-vector-reverse</b> </code>⟨<i>vector&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Scans the selected slice backward, beginning at ⟨<i>to&hairsp;</i>⟩&nbsp;&minus;&nbsp;1 and
@@ -982,21 +997,21 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   ⟨<i>index&hairsp;</i>⟩ is the index visited at that pass.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>char&hairsp;</i>⟩<code> (<b>in-string</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-string"><code>(for </code>⟨<i>char&hairsp;</i>⟩<code> (<b>in-string</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>char&hairsp;</i>⟩<code> </code>⟨<i>index&hairsp;</i>⟩<code>) (<b>in-string</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Like <code>in-vector</code>, but yields characters from a string. The optional bounds select
   [⟨<i>from&hairsp;</i>⟩, ⟨<i>to&hairsp;</i>⟩); the defaults are 0 and the string length.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>char&hairsp;</i>⟩<code> (<b>in-string-reverse</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-string-reverse"><code>(for </code>⟨<i>char&hairsp;</i>⟩<code> (<b>in-string-reverse</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>char&hairsp;</i>⟩<code> </code>⟨<i>index&hairsp;</i>⟩<code>) (<b>in-string-reverse</b> </code>⟨<i>string&hairsp;</i>⟩ [⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Scans the selected string slice backward, from ⟨<i>to&hairsp;</i>⟩&nbsp;&minus;&nbsp;1 through
   ⟨<i>from&hairsp;</i>⟩. The optional ⟨<i>index&hairsp;</i>⟩ is the index visited at that pass.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-port"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>datum&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Applies the reader repeatedly to the port and yields each result until the predicate accepts
@@ -1005,7 +1020,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   two-variable form, ⟨<i>state&hairsp;</i>⟩ is the current datum.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-file"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>datum&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Opens the named file and reads values as in <code>in-port</code>. The defaults are
@@ -1014,7 +1029,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   ⟨<i>state&hairsp;</i>⟩ is the current datum.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-generator"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Calls the zero-argument generator procedure for successive values, stopping when the predicate
@@ -1023,7 +1038,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   SRFI 158 [<a href="#ref-10">10</a>].
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-progression"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>continue?&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>compare?&hairsp;</i>⟩<code> </code>⟨<i>limit&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-progression</b> </code>⟨<i>argument&hairsp;</i>⟩<code><sup>+</sup>))</code><span class="category">driver clause</span></p>
@@ -1037,7 +1052,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   per driver entry.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-iota</b> </code>⟨<i>count&hairsp;</i>⟩ [⟨<i>start&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-iota"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-iota</b> </code>⟨<i>count&hairsp;</i>⟩ [⟨<i>start&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-iota</b> </code>⟨<i>count&hairsp;</i>⟩ [⟨<i>start&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Yields ⟨<i>count&hairsp;</i>⟩ values of an arithmetic progression, starting at
@@ -1046,7 +1061,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   current numeric value as both the item and the state; the progression index is not exposed.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-range</b> </code>⟨<i>start&hairsp;</i>⟩ [⟨<i>end&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
+<p class="entry" id="in-range"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-range</b> </code>⟨<i>start&hairsp;</i>⟩ [⟨<i>end&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-range</b> </code>⟨<i>start&hairsp;</i>⟩ [⟨<i>end&hairsp;</i>⟩ [⟨<i>step&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Yields a numeric progression with default ⟨<i>end&hairsp;</i>⟩ <code>+inf.0</code> and default
@@ -1057,14 +1072,14 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   state.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>up-from</b> </code>[⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩ [⟨<i>by&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="up-from"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>up-from</b> </code>[⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩ [⟨<i>by&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   The defaults are ⟨<i>from&hairsp;</i>⟩ 0, ⟨<i>to&hairsp;</i>⟩ <code>+inf.0</code>, and
   ⟨<i>by&hairsp;</i>⟩ 1. For a positive step, yields ⟨<i>from&hairsp;</i>⟩ and successive
   values, stopping before ⟨<i>to&hairsp;</i>⟩.
 </p>
 
-<p class="entry"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>down-from</b> </code>[⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩ [⟨<i>by&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="down-from"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>down-from</b> </code>[⟨<i>from&hairsp;</i>⟩ [⟨<i>to&hairsp;</i>⟩ [⟨<i>by&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   The defaults are ⟨<i>from&hairsp;</i>⟩ 0, ⟨<i>to&hairsp;</i>⟩ <code>-inf.0</code>, and
   ⟨<i>by&hairsp;</i>⟩ 1. For a positive step, the first value is
@@ -1081,7 +1096,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 
-<p class="entry"><code>(<b>iter</b> </code>⟨<i>driver clause&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">driver clause</span></p>
+<p class="entry" id="iter-clause"><code>(<b>iter</b> </code>⟨<i>driver clause&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">driver clause</span></p>
 <p>
   Groups one or more driver clauses and is itself a driver clause. Its members are taken in order
   at the group's nesting level, and a member may be any driver clause: <code>for</code>,
@@ -1125,19 +1140,19 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   library.
 </small></p>
 
-<p class="entry"><code>(<b>when</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
+<p class="entry" id="when"><code>(<b>when</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
 <p>
   Continues with the remaining clauses only if ⟨<i>test&hairsp;</i>⟩ is true; otherwise skips the
   current iteration.
 </p>
 
-<p class="entry"><code>(<b>unless</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
+<p class="entry" id="unless"><code>(<b>unless</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
 <p>
   Continues with the remaining clauses only if ⟨<i>test&hairsp;</i>⟩ is false; otherwise skips
   the current iteration.
 </p>
 
-<p class="entry"><code>(<b>while</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
+<p class="entry" id="while"><code>(<b>while</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
 <p>
   Evaluates ⟨<i>test&hairsp;</i>⟩ once and continues with the remaining clauses if it is true.
   If it is false, terminates the <code>iter</code> form, or the innermost enclosing driver or
@@ -1146,7 +1161,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   candidate.
 </p>
 
-<p class="entry"><code>(<b>until</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
+<p class="entry" id="until"><code>(<b>until</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
 <p>
   Evaluates ⟨<i>test&hairsp;</i>⟩ once and continues with the remaining clauses if it is false.
   If it is true, terminates the <code>iter</code> form, or the innermost enclosing driver or
@@ -1155,7 +1170,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   candidate.
 </p>
 
-<p class="entry"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>*</sup>)</code><span class="category">control clause</span></p>
+<p class="entry" id="begin-control"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>*</sup>)</code><span class="category">control clause</span></p>
 <p>
   Evaluates its expressions in order, for effect, each time control reaches its position in the
   clause sequence, and then continues with the remaining clauses. It never skips the current
@@ -1164,7 +1179,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   follow at least one driver. With no expressions, it is a no-op.
 </p>
 
-<p class="entry"><code>(<b>finish-if</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
+<p class="entry" id="finish-if"><code>(<b>finish-if</b> </code>⟨<i>test&hairsp;</i>⟩<code>)</code><span class="category">control clause</span></p>
 <p>
   Evaluates ⟨<i>test&hairsp;</i>⟩ once. If it yields a true value, terminates the entire
   iteration form and returns its normal result: the collector's result using its current
@@ -1213,30 +1228,30 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   expressions are restricted as described under <a href="#scope">Scope and effects</a>.
 </p>
 
-<p class="entry"><code>(<b>collect</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect"><code>(<b>collect</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>Returns the list of the values in encounter order. If no value reaches the collector, returns <code>()</code>.</p>
 
-<p class="entry"><code>(<b>collect-reverse</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-reverse"><code>(<b>collect-reverse</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>Returns the list of the values in reverse encounter order. If no value reaches the collector, returns <code>()</code>.</p>
 
-<p class="entry"><code>(<b>collect-append</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-append"><code>(<b>collect-append</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the concatenation, in encounter order, of the values produced by
   ⟨<i>expression&hairsp;</i>⟩. It is an error if a value is not a proper list. If no value
   reaches the collector, returns <code>()</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-append-reverse</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-append-reverse"><code>(<b>collect-append-reverse</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the reverse of the concatenation of the values produced by
   ⟨<i>expression&hairsp;</i>⟩. It is an error if a value is not a proper list. If no value
   reaches the collector, returns <code>()</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-vector</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-vector"><code>(<b>collect-vector</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>Returns a vector of the values in encounter order. If no value reaches the collector, returns <code>#()</code>.</p>
 
-<p class="entry"><code>(<b>collect-string</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span><br/>
+<p class="entry" id="collect-string"><code>(<b>collect-string</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span><br/>
                  <code>(<b>collect-string</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>writer&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns a string. Each value that reaches the collector is written in order to a temporary string port by calling <code>(</code>⟨<i>writer&hairsp;</i>⟩<code> value port)</code>,
@@ -1244,55 +1259,55 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   The writer expression is evaluated and the writer is called with each value that reaches the collector; its results are ignored. The writer is evaluated for each candidate, so it can refer to per-item variables and iteration state variables.
 </p>
 
-<p class="entry"><code>(<b>collect-sum</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-sum"><code>(<b>collect-sum</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the sum of the values. It is an error if a value is not a number. If no value reaches
   the collector, returns 0.
 </p>
 
-<p class="entry"><code>(<b>collect-product</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-product"><code>(<b>collect-product</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the product of the values. It is an error if a value is not a number. If no value
   reaches the collector, returns 1.
 </p>
 
-<p class="entry"><code>(<b>collect-min</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-min"><code>(<b>collect-min</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the minimum of the values, which must be mutually comparable real numbers. If no value
   reaches the collector, returns <code>+inf.0</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-max</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-max"><code>(<b>collect-max</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the maximum of the values, which must be mutually comparable real numbers. If no value
   reaches the collector, returns <code>-inf.0</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-any?</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-any?"><code>(<b>collect-any?</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns <code>#t</code> if some value is true, and otherwise <code>#f</code>. Stops at the
   first true value. If no value reaches the collector, returns <code>#f</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-or</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-or"><code>(<b>collect-or</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the first true value, or <code>#f</code> if none is true. Stops at the first true
   value. If no value reaches the collector, returns <code>#f</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-every?</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-every?"><code>(<b>collect-every?</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns <code>#t</code> if every value is true, and otherwise <code>#f</code>. Stops at the
   first false value. If no value reaches the collector, returns <code>#t</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-and</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-and"><code>(<b>collect-and</b> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the first false value, or the last true value if every value is true. Stops at the
   first false value. If no value reaches the collector, returns <code>#t</code>.
 </p>
 
-<p class="entry"><code>(<b>collect-fold</b> </code>⟨<i>kons&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-fold"><code>(<b>collect-fold</b> </code>⟨<i>kons&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   A left fold in encounter order. For each candidate, ⟨<i>kons&hairsp;</i>⟩ is evaluated and applied to the candidate and the current 
   accumulator, and the value it returns becomes the next accumulator. The ⟨<i>seed&hairsp;</i>⟩ expression is form-restricted:
@@ -1301,7 +1316,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   For example, <code>(collect-fold cons '() x)</code> returns the values in reverse encounter order.
 </p>
 
-<p class="entry"><code>(<b>collect-accumulator</b> </code>⟨<i>accumulator&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-accumulator"><code>(<b>collect-accumulator</b> </code>⟨<i>accumulator&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   ⟨<i>accumulator&hairsp;</i>⟩ evaluates to a one-argument procedure that receives each item;
   the values returned by these calls are ignored. The accumulator is form-restricted: it must be a variable or a lambda
@@ -1327,21 +1342,21 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   &rArr; (a b c)</code></pre>
 
 
-<p class="entry"><code>(<b>collect-first</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-first"><code>(<b>collect-first</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the first value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩, which is
   evaluated only in that case. Stops after the first value. The default is access-restricted: it
   cannot refer to per-item variables.
 </p>
 
-<p class="entry"><code>(<b>collect-last</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-last"><code>(<b>collect-last</b> </code>⟨<i>expression&hairsp;</i>⟩<code> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Returns the last value, if any, and otherwise the value of ⟨<i>default&hairsp;</i>⟩, which is
   evaluated only in that case. The default is access-restricted: it cannot refer to per-item
   variables.
 </p>
 
-<p class="entry"><code>(<b>else</b> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="else"><code>(<b>else</b> </code>⟨<i>default&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   Keeps no state and accumulates nothing: on normal termination the form returns the value of
   ⟨<i>default&hairsp;</i>⟩. The candidates that reach it are discarded, so the values a form with
@@ -1356,7 +1371,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
        (else #f))
   &rArr; (3 4)</code></pre>
 
-<p class="entry"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="begin-collector"><code>(<b>begin</b> </code>⟨<i>expression&hairsp;</i>⟩<code><sup>+</sup>)</code><span class="category">collector clause</span></p>
 <p>
   A trailing <code>begin</code> clause is shorthand for <code>(collect-last (begin </code>⟨<i>expression&hairsp;</i>⟩<sup>+</sup><code>) (eof-object))</code>.
   Its expressions are evaluated in order for each candidate that reaches the collector, and the value
@@ -1378,7 +1393,7 @@ Generator/Accumulator conventions.
 </p>
 
 
-<p class="entry"><code>(<b>let</b> </code>⟨<i>identifier&hairsp;</i>⟩<code> </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">binding clause</span><br/>
+<p class="entry" id="let"><code>(<b>let</b> </code>⟨<i>identifier&hairsp;</i>⟩<code> </code>⟨<i>initializer&hairsp;</i>⟩<code>)</code><span class="category">binding clause</span><br/>
                  <code>(<b>let</b> (</code>⟨<i>identifier&hairsp;</i>⟩<code> </code>⟨<i>initializer&hairsp;</i>⟩<code>)<sup>+</sup>)</code><span class="category">binding clause</span></p>
 
 <p>
@@ -1409,7 +1424,7 @@ problem under control is to only use these forms in expansions of the definition
 This way only the names supplied by the user need to be distinct, which is easier to track and explain. 
 </p>
 
-<p class="entry"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
+<p class="entry" id="enumerating"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>outer variables&hairsp;</i>⟩<code> </code>⟨<i>outer initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
@@ -1451,7 +1466,7 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; (1 2 3)</code></pre>
 
-<p class="entry"><code>(<b>collecting</b> </code><span class="category">collector clause</span><br/>
+<p class="entry" id="collecting"><code>(<b>collecting</b> </code><span class="category">collector clause</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code> </code>⟨<i>result expression&hairsp;</i>⟩<code>)</code></p>
 
@@ -1529,7 +1544,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   Three forms define new clauses, one for each clause category: driver clauses, control clauses, and collector clauses. Each takes a name, a list of literals, and one or more clause rules. A rule has a clause pattern, which is a complete invocation of the name whose subforms are patterns as in <code>syntax-rules</code>, and an expansion, which is a template as in <code>syntax-rules</code>. Rules are tried in order, and the expansion of the first matching pattern is used. If no pattern matches in clause position, the clause use is invalid.
 </p>
 
-<p class="entry"><code>(<b>define-iter-driver-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-driver-clause"><code>(<b>define-iter-driver-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -1560,7 +1575,7 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; (0 1 4 9)</code></pre>
 
-<p class="entry"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-control-clause"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -1575,7 +1590,7 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; (2 4)</code></pre>
 
-<p class="entry"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-collector-clause"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -1659,7 +1674,9 @@ This way only the names supplied by the user need to be distinct, which is easie
   <code>5/2</code>; inexact values give an inexact average.
 </p>
 
-<h2 id="appendix">Appendix: Sample expansions</h2>
+<h2 id="appendices">Appendices</h2>
+
+<h3 id="appendix-expansions">Appendix 1: Sample expansions</h3>
 
 <p>
   The following expansions illustrate the control-flow structure. They are not normative:
@@ -1667,7 +1684,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   implementation-dependent.
 </p>
 
-<h3 id="lockstep-enumeration-with-iter">Lockstep enumeration with <code>iter</code></h3>
+<h4 id="lockstep-enumeration-with-iter">Lockstep enumeration with <code>iter</code></h4>
 
 <pre><code>(iter (for x (in-list '(a b c)))
       (for y (in-list '(1 2 3 4)))
@@ -1687,7 +1704,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>The combined termination test ends the loop when either list is exhausted.</p>
 
-<h3 id="nested-enumeration-with-iter-star">Nested enumeration with <code>iter*</code></h3>
+<h4 id="nested-enumeration-with-iter-star">Nested enumeration with <code>iter*</code></h4>
 
 <pre><code>(iter* (for x (in-list '(a b c)))
        (for y (in-list '(1 2)))
@@ -1711,7 +1728,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   threaded through both loops so that the final reversal restores encounter order.
 </p>
 
-<h3 id="filtering-with-unless">Filtering with <code>unless</code></h3>
+<h4 id="filtering-with-unless">Filtering with <code>unless</code></h4>
 
 <pre><code>(iter (for i (up-from 0 5))
       (unless (even? i))
@@ -1741,7 +1758,7 @@ This way only the names supplied by the user need to be distinct, which is easie
           (loop (+ i 1) result)
           (loop (+ i 1) (cons i result)))))</code></pre>
 
-<h3 id="early-return-with-finish-if">Early return with <code>finish-if</code></h3>
+<h4 id="early-return-with-finish-if">Early return with <code>finish-if</code></h4>
 
 <pre><code>(iter (for x (in-list '(1 2 3 inf 5 6)))
       (finish-if (symbol? x) x)
@@ -1759,7 +1776,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>When <code>x</code> is a symbol, the loop returns it instead of collecting it or advancing to later elements.</p>
 
-<h3 id="iter-clause-with-a-nested-driver">Iter clause with a nested driver</h3>
+<h4 id="iter-clause-with-a-nested-driver">Iter clause with a nested driver</h4>
 
 <pre><code>(iter* (iter (for i (up-from 0 4))
              (for j (up-from 5 9)))
@@ -1779,7 +1796,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>The <code>i</code> and <code>j</code> steps occur together. The nested <code>k</code> loop completes for each pair before the iter clause advances.</p>
 
-<h3 id="product-collection">Product collection</h3>
+<h4 id="product-collection">Product collection</h4>
 
 <pre><code>(iter (for i (up-from 1 10))
       (collect-product i))</code></pre>
@@ -1791,7 +1808,7 @@ This way only the names supplied by the user need to be distinct, which is easie
       product
       (loop (+ i 1) (* i product))))</code></pre>
 
-<h3 id="filtered-product-collection">Filtered product collection</h3>
+<h4 id="filtered-product-collection">Filtered product collection</h4>
 
 <pre><code>(iter (for i (up-from 1 10))
       (when (odd? i))
@@ -1806,7 +1823,7 @@ This way only the names supplied by the user need to be distinct, which is easie
           (loop (+ i 1) product)
           (loop (+ i 1) (* i product)))))</code></pre>
 
-<h3 id="nested-minimum-collection">Nested minimum collection</h3>
+<h4 id="nested-minimum-collection">Nested minimum collection</h4>
 
 <pre><code>(iter* (for i (up-from 0 5))
        (for j (up-from 0 i))
@@ -1832,7 +1849,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>Each nested collector state is passed outward when its inner driver finishes; the minimum is accumulated across all yielded triples.</p>
 
-<h2 id="appendix-history">Appendix: History</h2>
+<h3 id="appendix-history">Appendix 2: History</h3>
 
 <p>
   Scheme has long used named <code>let</code> and <code>do</code> to express iteration, while a
@@ -1880,7 +1897,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   full syntactic or semantic compatibility with any of them.
 </p>
 
-<h2 id="appendix-comparison">Appendix: Qualitative comparison</h2>
+<h3 id="appendix-comparison">Appendix 3: Qualitative comparison</h3>
 
 <p>
   The following comparison is selective. It identifies differences relevant to the
@@ -1942,7 +1959,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   </tr>
 </table>
 
-<h2 id="appendix-srfi42">Appendix: Relation to eager comprehensions</h2>
+<h3 id="appendix-srfi42">Appendix 4: Relation to eager comprehensions</h3>
 
 <p>
   Egner describes eager comprehensions as a convenient way to write nested and parallel loops
