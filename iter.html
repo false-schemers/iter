@@ -801,7 +801,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   <li>
     There is no dispatching driver like SRFI 42&rsquo;s <code>:</code>, and no counterpart of
     <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix 5: Relation to eager
-    comprehensions</a> compares the two designs clause by clause.
+    comprehensions</a> sets out what the two designs share and where they differ.
   </li>
   <li>
     Control flow is structured. Arbitrary jumps and state machines are better written with named
@@ -822,8 +822,8 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   provides names for traversals, which is where the driver clauses come from. SRFI 42
   [<a href="#ref-8">8</a>] provides a complete grammar of generators for comprehensions, which
   this design does not attempt to match;
-  <a href="#appendix-srfi42">Appendix 5: Relation to eager comprehensions</a> compares the two
-  vocabularies clause by clause, and <a href="#appendix-comparison">Appendix 4: Qualitative
+  <a href="#appendix-srfi42">Appendix 5: Relation to eager comprehensions</a> sets out the
+  similarities and the differences that matter, and <a href="#appendix-comparison">Appendix 4: Qualitative
   comparison</a> compares the design profiles. Inverted control is outside all of these
   facilities: a form can consume a generator with the <code>in-generator</code> driver, but a form
   is not itself a generator that a consumer takes values from, and that case remains the purpose
@@ -2441,49 +2441,102 @@ This way only the names supplied by the user need to be distinct, which is easie
   Egner describes eager comprehensions as a convenient way to write nested and parallel loops
   that accumulate results [<a href="#ref-9">9</a>]. SRFI 42 defines them as macros over a
   fundamental comprehension, <code>do-ec</code>, and a fundamental generator, <code>:do</code>
-  [<a href="#ref-8">8</a>]. The two designs use the same kinds of building blocks:
-  generators that yield values, filters and commands between generators, and reducers that gather
-  the results. The table lists the correspondence for SRFI 42&rsquo;s comprehensions and
-  qualifiers. Where the entry is &ldquo;None&rdquo;, the facility has no direct counterpart.
+  [<a href="#ref-8">8</a>]. This facility is built the same way, over <code>iter</code> and
+  <code>iter*</code> with <code>enumerating</code> and <code>collecting</code> as its primitive
+  clauses. The two designs agree on more than their vocabularies suggest, and this appendix is
+  about what they agree on and where they part.
 </p>
-
-<table>
-  <tr><th style="width: 16em;">SRFI 42</th><th>This facility</th><th>Notes</th></tr>
-  <tr><td><code>(do-ec </code>&hellip;<code>)</code></td><td>A final <code>begin</code> clause</td><td><code>do-ec</code> is evaluated for effect and its result is unspecified; a trailing <code>begin</code> returns the last value, or the eof object.</td></tr>
-  <tr><td><code>list-ec</code></td><td><code>collect</code></td><td></td></tr>
-  <tr><td><code>append-ec</code></td><td><code>collect-append</code></td><td></td></tr>
-  <tr><td><code>string-ec</code>, <code>string-append-ec</code></td><td><code>collect-string</code></td><td>Each value is written to the string.</td></tr>
-  <tr><td><code>vector-ec</code></td><td><code>collect-vector</code></td><td></td></tr>
-  <tr><td><code>vector-of-length-ec</code></td><td><code>collect-vector</code></td><td>The length is not checked.</td></tr>
-  <tr><td><code>sum-ec</code>, <code>product-ec</code></td><td><code>collect-sum</code>, <code>collect-product</code></td><td>Empty results are 0 and 1.</td></tr>
-  <tr><td><code>min-ec</code>, <code>max-ec</code></td><td><code>collect-min</code>, <code>collect-max</code></td><td>Empty results are <code>+inf.0</code> and <code>-inf.0</code>, not an error.</td></tr>
-  <tr><td><code>any?-ec</code>, <code>every?-ec</code></td><td><code>collect-any?</code>, <code>collect-every?</code></td><td></td></tr>
-  <tr><td><code>first-ec</code>, <code>last-ec</code></td><td><code>collect-first</code>, <code>collect-last</code></td><td>Both take a default; here it comes last.</td></tr>
-  <tr><td><code>fold-ec</code></td><td><code>collect-fold</code></td><td>The same argument order: the value, then the accumulator.</td></tr>
-  <tr><td><code>fold3-ec</code></td><td>None</td><td></td></tr>
-  <tr><td><code>:list</code>, <code>:string</code>, <code>:vector</code></td><td><code>in-list</code>, <code>in-string</code>, <code>in-vector</code></td><td>Each SRFI 42 generator takes one or more sequences and runs through them in turn; these drivers take one.</td></tr>
-  <tr><td><code>:integers</code></td><td><code>up-from</code> with no bound</td><td></td></tr>
-  <tr><td><code>:char-range</code></td><td>None</td><td>Traverse the code points with <code>in-range</code>.</td></tr>
-  <tr><td><code>:range</code>, <code>:real-range</code></td><td><code>in-range</code>, <code>up-from</code>, <code>down-from</code></td><td></td></tr>
-  <tr><td><code>:port</code></td><td><code>in-port</code>, <code>in-file</code></td><td>SRFI 42 has no file generator; <code>:lines-of-file</code> is one of its suggested extensions.</td></tr>
-  <tr><td><code>:do</code></td><td><code>enumerating</code></td><td>The same parts: outer bindings, loop state, a test, item bindings, and the step. The test stops the driver, where SRFI 42's continues it. Six arguments leave out the outer bindings.</td></tr>
-  <tr><td><code>:let</code></td><td><code>let</code> clause</td><td>Only in <code>iter*</code>.</td></tr>
-  <tr><td><code>:while</code>, <code>:until</code></td><td><code>while</code>, <code>until</code> controls</td><td></td></tr>
-  <tr><td><code>:parallel</code>, index variable</td><td>An <code>iter</code> group, or an extra <code>up-from</code> driver</td><td>Drivers advance together.</td></tr>
-  <tr><td><code>if</code>, <code>not</code>, <code>and</code>, <code>or</code></td><td><code>when</code>, <code>unless</code></td><td></td></tr>
-  <tr><td><code>begin</code></td><td><code>begin</code> control</td><td></td></tr>
-  <tr><td><code>nested</code></td><td>Nesting in <code>iter*</code></td><td></td></tr>
-  <tr><td><code>:</code>, <code>:dispatched</code></td><td>None</td><td>Drivers are named explicitly.</td></tr>
-  <tr><td>Application-specific comprehensions and generators</td><td><code>define-iter-collector-clause</code>, <code>define-iter-driver-clause</code></td><td></td></tr>
-</table>
 
 <p>
-  Both facilities let the programmer build new clauses from the same parts. The differences are
-  in the syntax and in the defaults. For example, the nested triple search
-  of <a href="#motivation-nested">Nested loops with threaded accumulation</a> corresponds to
-  <code>(list-ec (: a 1 21) (: b a 21) (: c b 31) (if (= (+ (* a a) (* b b)) (* c c))) (list a b c))</code>
-  in SRFI 42, with the filter at the same point in the nesting.
+  Both expand at macro time into a loop that steps its sources in place, and neither constructs
+  a sequence of values to traverse. Both are eager: a comprehension and an iteration form run to
+  completion where they stand, and neither produces a stream that something else consumes later.
+  Both fix the order in which values are produced, and in both the order of the parts in the
+  source text is the order in which they apply to a value. Both decompose a loop the same way,
+  into a part that produces values, parts that filter the values or end the production, and a
+  part that accumulates a result. Both make the general case of each part available to a program:
+  <code>:do</code> and <code>enumerating</code> are the general producers, with the same fields,
+  and <code>fold-ec</code> and <code>collecting</code> are the general accumulators. Both are
+  extended by writing macros that expand into those parts rather than by changing the facility.
+  A loop expressible in one is, with the exceptions below, expressible in the other.
 </p>
+
+<p>
+  The first difference is where the accumulation is named. In SRFI 42 it is the head of the form,
+  so <code>list-ec</code>, <code>sum-ec</code> and the rest choose the result type, the
+  qualifiers are their arguments, and <code>do-ec</code> is the member of the family whose
+  result is unspecified. Here the accumulation is the last clause, and the name of the form says
+  only how the drivers relate to each other. One consequence is that a new kind of accumulation
+  is a new comprehension macro there and a collector clause here, so a derived clause can supply
+  the accumulation; another is that the side-effect case, which is <code>do-ec</code> there, is
+  the trailing <code>begin</code> clause here and needs no separate form.
+</p>
+
+<p>
+  The second difference is the default relation between producers. SRFI 42 nests qualifiers from
+  left to right and has <code>:parallel</code> for generators that advance together. Here the
+  relation is in the name of the form: <code>iter</code> advances its drivers together and
+  <code>iter*</code> nests them, and an <code>iter</code> clause is a group of drivers that
+  advance together at one level of a nest. SRFI 42's <code>nested</code> qualifier, which splices
+  a group of qualifiers into the enclosing comprehension, has no counterpart, because splicing a
+  group changes nothing in a flat clause list.
+</p>
+
+<p>
+  The third difference is what an accumulation of more than one value asks of the program. A
+  comprehension has one accumulator, named by the head of the form, so a second value has to go
+  somewhere else: into a tuple that the accumulator holds, into a second comprehension over the
+  same qualifiers, into variables that the body of a <code>do-ec</code> assigns, or into a nest of
+  comprehensions whose results are combined by the program. A collector clause here takes a list
+  of state variables and as many values, as the two-state collector under
+  <a href="#define-iter-collector-clause"><code>define-iter-collector-clause</code></a> does, so
+  the values are arguments of the loop the form expands into. All of these express the same loop,
+  and the difference is in what the program arranges rather than in what it can compute. One of
+  them is also a difference in meaning: a second comprehension traverses the qualifiers
+  again, so it is not available for a source that can be traversed once, such as a port, or for a
+  body with effects.
+</p>
+
+<p>
+  The fourth difference is what each design spends its syntax on. SRFI 42 spends it on brevity in
+  the common case. Its dispatching generator <code>:</code> decides at run time, from the number
+  and the types of its arguments, whether it is traversing a list, a string, a vector, an exact
+  integer range, a real range, a character range or a port, so one name covers them all; the
+  mechanism is a global dispatcher, which a program extends with
+  <code>:-dispatch-set!</code>, and the SRFI notes that doing so carries &ldquo;the danger of
+  conflicts, unexpected side-effects, and slow dispatching&rdquo;. Every generator except
+  <code>:do</code> also accepts an optional index variable, written as
+  <code>(index </code>⟨<i>variable&hairsp;</i>⟩<code>)</code> among its arguments.
+  The price of the brevity is paid in the advanced forms, which carry the decoration: the eight
+  fields of a fully decorated <code>:do</code>, the extra qualifier for parallel generators, and
+  the extra expression that <code>fold3-ec</code> takes for its first value. This facility spends its syntax on one
+  shape per role. Every driver is named, so there is no run-time dispatch and no global table,
+  and an index is a second variable of the drivers that have one rather than a modifier available
+  everywhere. The price is paid in the common case, which is longer here than there.
+</p>
+
+<p>
+  Some things are expressible in one design and not directly in the other. SRFI 42 has
+  <code>fold3-ec</code>, whose first value is produced by a separate expression, and the
+  dispatching <code>:</code>; a typed generator there also takes several sequences and runs
+  through them in turn, where a driver here takes one and a concatenation is written by appending
+  or by a derived driver. In the other direction, early return with a value is the comprehension
+  <code>first-ec</code> there, so it is the accumulation, whereas a two-argument
+  <code>finish-if</code> here is a control clause, so a form can accumulate one result and still
+  return a different value from an early exit; the <code>else</code> collector, which supplies
+  the result for a form whose answers all come from such exits, has no counterpart either. A
+  traversal of the lines of a file is a driver here and a suggested extension there.
+</p>
+
+<p>
+  The nested triple search of
+  <a href="#motivation-nested">Nested loops with threaded accumulation</a> is the same loop in
+  both designs, with the filter at the same point in the nesting:
+</p>
+
+<pre><code>(list-ec (: a 1 21) (: b a 21) (: c b 31)
+         (if (= (+ (* a a) (* b b)) (* c c)))
+         (list a b c))</code></pre>
 
 <h2 id="implementation">Implementation</h2>
 
