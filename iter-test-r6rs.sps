@@ -945,6 +945,66 @@
 (test '((9 1 x) (9 2 y))
   (iter* (for n in-list '(9)) (iter (for a in-list '(1 2)) (for b in-list '(x y)))
          (collect (list n a b))))
+;; The group may hold any drivers, in either spelling, and may itself be built
+;; from another derived clause; it is one driver wherever it stands.
+(define-iter-driver-clause in-triples ()
+  ((for (a b c) (in-triples l m n))
+   (iter (for a (in-list l)) (for b (in-list m)) (for c (in-list n)))))
+(define-iter-driver-clause in-pairs-of ()
+  ((for (a b) (in-pairs-of l m)) (iter (for (a b) in-pairs l m))))
+(test '((1 x p) (2 y q))
+  (iter (for (a b c) (in-triples '(1 2) '(x y) '(p q))) (collect (list a b c))))
+(test '((9 1 x) (9 2 y))
+  (iter* (for n (in-list '(9))) (for (a b) (in-pairs-of '(1 2) '(x y)))
+         (collect (list n a b))))
+(test '(x z)
+  (iter (for (a b) in-pairs '(1 2 3) '(x y z)) (when (odd? a)) (collect b)))
+(test '((1 x 0) (1 x 1) (2 y 0) (2 y 1))
+  (iter* (for (a b) in-pairs '(1 2 3) '(x y z)) (while (< a 3))
+         (for k (in-list '(0 1))) (collect (list a b k))))
+(test '((1 x p) (2 y q))
+  (iter* (iter (for (a b) in-pairs '(1 2) '(x y)) (for c (in-list '(p q))))
+         (collect (list a b c))))
+;; A group is still a group: it needs drivers, and it accepts only drivers.
+(define-iter-driver-clause in-nothing () ((for a in-nothing) (iter)))
+(define-iter-driver-clause in-filtered ()
+  ((for a in-filtered l) (iter (for a (in-list l)) (when (odd? a)))))
+(test #t (expansion-error? '(iter (for a in-nothing) (collect a))))
+(test #t (expansion-error? '(iter (for a in-filtered '(1 2)) (collect a))))
+;; A pattern with no variable spec defines a driver that exposes no variables.
+;; Such a clause answers to both of its use-site spellings, and a use that asks
+;; for a variable is rejected.  The two pattern spellings are equivalent.
+(define-iter-driver-clause repeat ()
+  ((repeat n)
+   (enumerating
+     count n
+     i 0
+     (>= i count)
+     () (values)
+     (+ i 1))))
+(define-iter-driver-clause twice ()
+  ((for () (twice n))
+   (enumerating count n i 0 (>= i count) () (values) (+ i 1))))
+(test '(tick tick tick) (iter (repeat 3) (collect 'tick)))
+(test '(tick tick tick) (iter (for () (repeat 3)) (collect 'tick)))
+(test '(tick tick tick) (iter (repeat () 3) (collect 'tick)))
+(test '() (iter (repeat 0) (collect 'tick)))
+(test '(a a b b) (iter* (for x (in-list '(a b))) (repeat 2) (collect x)))
+(test '(1 2 3) (iter (repeat 5) (for x (in-list '(1 2 3))) (collect x)))
+(test '(1 3) (iter (for x (in-list '(1 2 3 4))) (repeat 3) (when (odd? x)) (collect x)))
+(define-iter-collector-clause collect-count () ((collect-count) (collecting n 0 (+ n 1) n)))
+(test 2 (iter (repeat 2) (collect-count)))
+(test 3 (iter (for x (in-list (list 1 2 3))) (collect-count)))
+(test '(x x) (iter (twice 2) (collect 'x)))
+(test '(x x) (iter (for () (twice 2)) (collect 'x)))
+(test #t (expansion-error? '(iter (for v (repeat 3)) (collect v))))
+(test #t (expansion-error? '(iter (for (v) (repeat 3)) (collect v))))
+;; A derived collector whose template is else carries its restriction with it:
+;; the default may name a driver's state variable, but not a per-item variable.
+(test 0 (iter (for (v i) (in-vector (vector))) (or-else i)))
+(test #t (expansion-error? '(iter (for x (in-list '())) (or-else x))))
+(test #t (expansion-error? '(iter (for x (in-list '(1))) (or-else 1) (collect x))))
+(test #t (expansion-error? '(iter (or-else 1))))
 
 
 ;; Step labels are generated, so a form with several drivers and several

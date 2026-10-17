@@ -1316,6 +1316,13 @@
       (syntax-rules (for)
         ((_ cname lits (done ...))
          (define-named-control-clause cname lits done ...))
+        ; A pattern that names no variables, in either spelling, defines a clause
+        ; with no variable spec, and such a clause answers to both of its use-site
+        ; spellings: written out, and with an empty variable spec.
+        ((_ cname lits (done ...) ((for () (xname . args)) tmpl) . more)
+         (%driver-none-rule (cname lits (done ...) . more) xname args tmpl))
+        ((_ cname lits (done ...) ((for () xname . args) tmpl) . more)
+         (%driver-none-rule (cname lits (done ...) . more) xname args tmpl))
         ((_ cname lits (done ...) ((for (v ...) (xname . args)) tmpl) . more)
          (%driver-list-rule (cname lits (done ...) . more) xname (v ...) args tmpl))
         ((_ cname lits (done ...) ((for v (xname . args)) tmpl) . more)
@@ -1324,6 +1331,8 @@
          (%driver-list-rule (cname lits (done ...) . more) xname (v ...) args tmpl))
         ((_ cname lits (done ...) ((for v xname . args) tmpl) . more)
          (%driver-atom-rule (cname lits (done ...) . more) xname v args tmpl))
+        ((_ cname lits (done ...) ((xname . args) tmpl) . more)
+         (%driver-none-rule (cname lits (done ...) . more) xname args tmpl))
         ((_ cname lits (done ...) rule . more)
          (%driver-add-rule (cname lits (done ...) . more) rule))))
 
@@ -1337,6 +1346,12 @@
       (syntax-rules ()
         ((_ state xname v args tmpl)
          (%driver-add-rule state ((xname (v) . args) tmpl)))))
+
+    (define-syntax %driver-none-rule
+      (syntax-rules ()
+        ((_ (cname lits (done ...) . more) xname args tmpl)
+         (%driver-clause-rules cname lits
+           (done ... ((xname () . args) tmpl) ((xname . args) tmpl)) . more))))
 
     (define-syntax %driver-add-rule
       (syntax-rules ()

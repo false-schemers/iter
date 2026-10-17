@@ -68,10 +68,11 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   </li>
   <li><a href="#appendices">Appendices</a>
     <ul>
-      <li><a href="#appendix-expansions">Appendix 1: Sample expansions</a></li>
-      <li><a href="#appendix-history">Appendix 2: History</a></li>
-      <li><a href="#appendix-comparison">Appendix 3: Qualitative comparison</a></li>
-      <li><a href="#appendix-srfi42">Appendix 4: Relation to eager comprehensions</a></li>
+      <li><a href="#appendix-definitions">Appendix 1: Sample definitions</a></li>
+      <li><a href="#appendix-expansions">Appendix 2: Sample expansions</a></li>
+      <li><a href="#appendix-history">Appendix 3: History</a></li>
+      <li><a href="#appendix-comparison">Appendix 4: Qualitative comparison</a></li>
+      <li><a href="#appendix-srfi42">Appendix 5: Relation to eager comprehensions</a></li>
     </ul>
   </li>
   <li><a href="#implementation">Implementation</a>
@@ -410,7 +411,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   </li>
   <li>
     There is no dispatching driver like SRFI 42&rsquo;s <code>:</code>, and no counterpart of
-    <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix 4: Relation to eager
+    <code>fold3-ec</code>; <a href="#appendix-srfi42">Appendix 5: Relation to eager
     comprehensions</a> compares the two designs clause by clause.
   </li>
   <li>
@@ -461,7 +462,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   side effects. Clause definitions delegate to established driver or collector forms, so a clause
   definition does not need a numeric phase annotation. The design favors a small common
   vocabulary and a readily stated ordering protocol over the broader grammars of some existing
-  loop languages. <a href="#appendix-comparison">Appendix 3: Qualitative comparison</a> sets this
+  loop languages. <a href="#appendix-comparison">Appendix 4: Qualitative comparison</a> sets this
   profile against those facilities.
 </p>
 
@@ -1542,6 +1543,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   Three forms define new clauses, one for each clause category: driver clauses, control clauses, and collector clauses. Each takes a name, a list of literals, and one or more clause rules. A rule has a clause pattern, which is a complete invocation of the name whose subforms are patterns as in <code>syntax-rules</code>, and an expansion, which is a template as in <code>syntax-rules</code>. Rules are tried in order, and the expansion of the first matching pattern is used. If no pattern matches in clause position, the clause use is invalid.
+  <a href="#appendix-definitions">Appendix 1: Sample definitions</a> defines some of the library's own clauses with them.
 </p>
 
 <p class="entry" id="define-iter-driver-clause"><code>(<b>define-iter-driver-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
@@ -1562,6 +1564,14 @@ This way only the names supplied by the user need to be distinct, which is easie
   patterns.
 </p>
 
+<p>
+  A pattern that carries no variable spec in either spelling — ⟨<i>name&hairsp;</i>⟩
+  followed by arguments alone — defines a clause that exposes no variables, as if the
+  pattern were written <code>(for () (</code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>))</code>.
+  Its subforms are all arguments, and the clause is used either as it stands or with an empty
+  variable spec; <code>repeat</code> below is such a clause.
+</p>
+
 <pre><code>(define-iter-driver-clause in-squares ()
   ((for v (in-squares n))
    (enumerating
@@ -1575,6 +1585,86 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; (0 1 4 9)</code></pre>
 
+
+<p>
+  The state initializer runs once, before the loop, so a driver may prepare what it walks. This
+  one copies the list reversed and then walks the copy:
+</p>
+
+<pre><code>(define-iter-driver-clause in-list-reverse ()
+  ((for x (in-list-reverse l))
+   (enumerating
+     cells (reverse l)
+     (null? cells)
+     x (car cells)
+     (cdr cells))))
+
+(iter (for x (in-list-reverse '(1 2 3)))
+      (collect x))
+  &rArr; (3 2 1)</code></pre>
+
+<p>
+  A driver may bind more than one item variable; its item initializer then returns as many values:
+</p>
+
+<pre><code>(define-iter-driver-clause in-alist ()
+  ((for (key value) (in-alist l))
+   (enumerating
+     cells l
+     (null? cells)
+     (key value) (values (caar cells) (cdar cells))
+     (cdr cells))))
+
+(iter (for (k v) (in-alist '((a . 1) (b . 2))))
+      (collect (list k v)))
+  &rArr; ((a 1) (b 2))</code></pre>
+
+<p>
+  Arguments that only bound the walk, such as the ends of a slice, belong in the two leading
+  fields with anything else that does not change:
+</p>
+
+<pre><code>(define-iter-driver-clause in-vector-slice ()
+  ((for v (in-vector-slice vec from to))
+   (enumerating
+     (items end) (values vec to)
+     i from
+     (&gt;= i end)
+     v (vector-ref items i)
+     (+ i 1))))
+
+(iter (for v (in-vector-slice (vector 0 1 2 3 4) 1 4))
+      (collect v))
+  &rArr; (1 2 3)</code></pre>
+
+<p>
+  A pattern that carries no variable spec defines a driver that exposes nothing. The iterator
+  below is private to the clause, which runs the passes and leaves no name for the body to use:
+  <code>repeat</code> counts from nought and stops on reaching â¨<i>n&hairsp;</i>â©, which makes it
+  the driver for doing something a given number of times.
+</p>
+
+<pre><code>(define-iter-driver-clause repeat ()
+  ((repeat n)
+   (enumerating
+     count n
+     i 0
+     (&gt;= i count)
+     () (values)
+     (+ i 1))))
+
+(iter (repeat 3)
+      (collect 'tick))
+  &rArr; (tick tick tick)
+
+(iter* (for x (in-list '(a b)))
+       (repeat 2)
+       (collect x))
+  &rArr; (a a b b)</code></pre>
+
+<p>
+  A use site may also write it with an empty variable spec, as <code>(for () (repeat 3))</code>.
+</p>
 <p class="entry" id="define-iter-control-clause"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
@@ -1590,6 +1680,40 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; (2 4)</code></pre>
 
+
+<h4 id="always-example">A clause from Iterate: <code>always</code>, not in the library</h4>
+
+<p>
+  Iterate for Common Lisp has an <code>always</code> clause [<a href="#ref-2">2</a>]: if its
+  expression is ever false, the form returns false immediately, and the result expression of the
+  collector is not evaluated. As a control clause it is one <code>finish-if</code>:
+</p>
+
+<pre><code>(define-iter-control-clause always ()
+  ((always expr) (finish-if (not expr) #f)))
+
+(iter (for x (in-list '(2 4 6)))
+      (always (even? x))
+      (else #t))
+  &rArr; #t
+
+(iter (for x (in-list '(2 5 6)))
+      (always (even? x))
+      (else #t))
+  &rArr; #f
+
+(iter (for x (in-list '(1 -2 3)))
+      (always (&gt; x 0))
+      (collect x))
+  &rArr; #f</code></pre>
+
+<p>
+  The clause leaves the result to the collector, which is what the examples above choose with
+  <code>else</code> and with <code>collect</code>. In Iterate the clause also decides the result,
+  returning the last value of its expression, or true if it was never evaluated; that is what the
+  library's <a href="#collect-and"><code>collect-and</code></a> collector does, so the two halves
+  of the Common Lisp clause are available separately.
+</p>
 <p class="entry" id="define-iter-collector-clause"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
@@ -1604,7 +1728,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <pre><code>(define-iter-driver-clause even-numbers-below ()
-  ((for n (even-number-below limit))
+  ((for n (even-numbers-below limit))
    (enumerating
      bound limit
      n 0
@@ -1616,7 +1740,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   ((sum-the-squares value)
    (collecting total 0 (+ total (* value value)) total)))
 
-(iter (for n (even-number-below 8))
+(iter (for n (even-numbers-below 8))
       (sum-the-squares n))
   &rArr; 56</code></pre>
 
@@ -1645,6 +1769,35 @@ This way only the names supplied by the user need to be distinct, which is easie
       (join-written w))
   &rArr; "abc"</code></pre>
 
+
+<p>
+  A collector need not take a value: this one keeps a count of the candidates that reach it, and
+  so counts the passes that the controls before it let through.
+</p>
+
+<pre><code>(define-iter-collector-clause collect-count ()
+  ((collect-count) (collecting n 0 (+ n 1) n)))
+
+(iter (for x (in-list '(1 2 3 4)))
+      (when (even? x))
+      (collect-count))
+  &rArr; 2</code></pre>
+
+<p>
+  The update expression sees the item variables, and the result expression sees the final state;
+  the state initializer is evaluated once and is form-restricted, so it is a variable, a constant,
+  or a lambda expression, as the empty string below is:
+</p>
+
+<pre><code>(define-iter-collector-clause collect-longest ()
+  ((collect-longest s)
+   (collecting best ""
+     (if (&gt; (string-length s) (string-length best)) s best)
+     best)))
+
+(iter (for w (in-list '("to" "the" "a")))
+      (collect-longest w))
+  &rArr; "the"</code></pre>
 <h4 id="collect-average-example">A two-state collector: <code>collect-average</code></h4>
 
 <p>
@@ -1674,9 +1827,143 @@ This way only the names supplied by the user need to be distinct, which is easie
   <code>5/2</code>; inexact values give an inexact average.
 </p>
 
+
+<p>
+  Derived clauses compose with each other and with the built-in ones, as the clauses of one form:
+</p>
+
+<pre><code>(iter (for (name score) (in-alist '((a . 3) (b . 5))))
+      (always (&gt; score 0))
+      (collect-count))
+  &rArr; 2</code></pre>
 <h2 id="appendices">Appendices</h2>
 
-<h3 id="appendix-expansions">Appendix 1: Sample expansions</h3>
+<h3 id="appendix-definitions">Appendix 1: Sample definitions</h3>
+
+<p>
+  The clauses of this library are within reach of its own definition forms. Each sample below
+  defines one of them as it could be written with
+  <a href="#define-iter-driver-clause"><code>define-iter-driver-clause</code></a> or
+  <a href="#define-iter-collector-clause"><code>define-iter-collector-clause</code></a> over the
+  primitives <a href="#enumerating"><code>enumerating</code></a> and
+  <a href="#collecting"><code>collecting</code></a>, in the shortest spelling those forms allow: a
+  variable spec of one name is written without parentheses, and an empty field pair is written
+  <code>() (values)</code>. Each sample takes the arguments of the clause's simplest use, where
+  the library's clause takes more, and an implementation is free to define any of them
+  differently. Control clauses are absent for a reason: the controls are primitive, and a derived
+  control expands into one of them, so there is nothing to build them out of.
+</p>
+
+<h4 id="sample-drivers">Driver clauses</h4>
+
+<p>
+  The shortest driver has one state variable and one item variable. The state of
+  <code>in-list</code> is the list of cells still to visit, and its item is the car of the cell a
+  pass begins with:
+</p>
+
+<pre><code>(define-iter-driver-clause in-list ()
+  ((for x (in-list l))
+   (enumerating
+     cells l
+     (not (pair? cells))
+     x (car cells)
+     (cdr cells))))
+
+(iter (for x (in-list '(1 2 3)))
+      (collect x))
+  &rArr; (1 2 3)</code></pre>
+
+<p>
+  A clause with an optional variable is two rules, the first supplying a name for the second; the
+  name it introduces is hygienic, so a use site cannot see it. <code>in-vector</code> exposes its
+  index, and the two values that do not change — the vector and its length — are bound
+  outside the loop, where the expression that produces the vector is evaluated once:
+</p>
+
+<pre><code>(define-iter-driver-clause in-vector ()
+  ((for v (in-vector vec)) (for (v i) (in-vector vec)))
+  ((for (v i) (in-vector vec))
+   (enumerating
+     (items end) (let ((items vec)) (values items (vector-length items)))
+     i 0
+     (&gt;= i end)
+     v (vector-ref items i)
+     (+ i 1))))
+
+(iter (for (v i) (in-vector (vector 'a 'b)))
+      (collect (list i v)))
+  &rArr; ((0 a) (1 b))</code></pre>
+
+<p>
+  A driver need not bind an item variable at all. The value of <code>up-from</code> is its own
+  state, so its item fields are empty and the variable it exposes is the state variable:
+</p>
+
+<pre><code>(define-iter-driver-clause up-from ()
+  ((for v (up-from from to))
+   (enumerating
+     lim to
+     v from
+     (&gt;= v lim)
+     () (values)
+     (+ v 1))))
+
+(iter (for i (up-from 1 4))
+      (collect i))
+  &rArr; (1 2 3)</code></pre>
+
+<h4 id="sample-collectors">Collector clauses</h4>
+
+<p>
+  A collector is one state variable, an update, and a result. <code>collect-sum</code> adds each
+  candidate to the total and answers with it:
+</p>
+
+<pre><code>(define-iter-collector-clause collect-sum ()
+  ((collect-sum x) (collecting total 0 (+ total x) total)))
+
+(iter (for i (up-from 1 5))
+      (collect-sum i))
+  &rArr; 10</code></pre>
+
+<p>
+  The result expression is where a collector puts its state in order, which is how a collector
+  that builds a sequence can keep its update cheap: <code>collect-string</code> conses on each
+  pass and reverses once, at the end.
+</p>
+
+<pre><code>(define-iter-collector-clause collect-string ()
+  ((collect-string c)
+   (collecting chars '()
+     (cons c chars)
+     (list-&gt;string (reverse chars)))))
+
+(iter (for c (in-list '(#\a #\b #\c)))
+      (collect-string c))
+  &rArr; "abc"</code></pre>
+
+<p>
+  A collector that answers differently when nothing reaches it has to record that something did.
+  <code>collect-last</code> holds a pair from the first candidate on, and its result expression
+  asks whether one was ever made:
+</p>
+
+<pre><code>(define-iter-collector-clause collect-last ()
+  ((collect-last x default)
+   (collecting state #f
+     (cons #t x)
+     (if (pair? state) (cdr state) default))))
+
+(iter (for x (in-list '(1 2 3)))
+      (collect-last x 'none))
+  &rArr; 3
+
+(iter (for x (in-list '()))
+      (collect-last x 'none))
+  &rArr; none</code></pre>
+
+<h3 id="appendix-expansions">Appendix 2: Sample expansions</h3>
 
 <p>
   The following expansions illustrate the control-flow structure. They are not normative:
@@ -1849,7 +2136,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>Each nested collector state is passed outward when its inner driver finishes; the minimum is accumulated across all yielded triples.</p>
 
-<h3 id="appendix-history">Appendix 2: History</h3>
+<h3 id="appendix-history">Appendix 3: History</h3>
 
 <p>
   Scheme has long used named <code>let</code> and <code>do</code> to express iteration, while a
@@ -1897,7 +2184,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   full syntactic or semantic compatibility with any of them.
 </p>
 
-<h3 id="appendix-comparison">Appendix 3: Qualitative comparison</h3>
+<h3 id="appendix-comparison">Appendix 4: Qualitative comparison</h3>
 
 <p>
   The following comparison is selective. It identifies differences relevant to the
@@ -1959,7 +2246,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   </tr>
 </table>
 
-<h3 id="appendix-srfi42">Appendix 4: Relation to eager comprehensions</h3>
+<h3 id="appendix-srfi42">Appendix 5: Relation to eager comprehensions</h3>
 
 <p>
   Egner describes eager comprehensions as a convenient way to write nested and parallel loops
