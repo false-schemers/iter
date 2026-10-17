@@ -1552,23 +1552,21 @@ This way only the names supplied by the user need to be distinct, which is easie
 <p>
   Defines a driver clause. Each expansion is a driver form: an <code>enumerating</code> form,
   an <code>iter</code> group, or another driver clause. A clause
-  pattern may use the direct form
-  <code>(</code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>variable spec&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>)</code>
+  pattern may use the shortcut form
+  <code>(</code>⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>)</code>
   or either <code>for</code> spelling,
-  <code>(for </code>⟨<i>variable spec&hairsp;</i>⟩<code> (</code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>))</code>
+  <code>(for</code> ⟨<i>variable spec&hairsp;</i>⟩ <code>(</code>⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>))</code>
   and
-  <code>(for </code>⟨<i>variable spec&hairsp;</i>⟩<code> </code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>)</code>,
-  as a use site may. A <code>for</code> pattern is rewritten to the direct form, and
-  ⟨<i>variable spec&hairsp;</i>⟩ may be one identifier or a parenthesized list, as for the
-  built-in <code>for</code> clause. The literal <code>for</code> is recognized by name in
-  patterns.
+  <code>(for</code> ⟨<i>variable spec&hairsp;</i>⟩ ⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>)</code>,
+  as a use site may. A <code>for</code> pattern's ⟨<i>variable spec&hairsp;</i>⟩ may be one identifier or a parenthesized identifier list, 
+  as for the built-in <code>for</code> clause. The literal <code>for</code> is recognized by name in patterns.
 </p>
 
 <p>
   A pattern that carries no variable spec in either spelling — ⟨<i>name&hairsp;</i>⟩
   followed by arguments alone — defines a clause that exposes no variables, as if the
-  pattern were written <code>(for () (</code>⟨<i>name&hairsp;</i>⟩<code> </code>⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>))</code>.
-  Its subforms are all arguments, and the clause is used either as it stands or with an empty
+  pattern were written <code>(for () (</code>⟨<i>name&hairsp;</i>⟩ ⟨<i>argument&hairsp;</i>⟩<sup>*</sup><code>))</code>.
+  Its subforms are all arguments, and the clause is used either as it stands or as <code>for</code> with an empty
   variable spec; <code>repeat</code> below is such a clause.
 </p>
 
@@ -1639,8 +1637,8 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   A pattern that carries no variable spec defines a driver that exposes nothing. The iterator
-  below is private to the clause, which runs the passes and leaves no name for the body to use:
-  <code>repeat</code> counts from nought and stops on reaching â¨<i>n&hairsp;</i>â©, which makes it
+  variable <code>i</code> below is private to the clause, which runs the passes and exposes no name for the body to use:
+  <code>repeat</code> counts from nought and stops on reaching <code>n</code>, which makes it
   the driver for doing something a given number of times.
 </p>
 
@@ -1658,13 +1656,11 @@ This way only the names supplied by the user need to be distinct, which is easie
   &rArr; (tick tick tick)
 
 (iter* (for x (in-list '(a b)))
-       (repeat 2)
+       (for () (repeat 2))
        (collect x))
   &rArr; (a a b b)</code></pre>
 
-<p>
-  A use site may also write it with an empty variable spec, as <code>(for () (repeat 3))</code>.
-</p>
+
 <p class="entry" id="define-iter-control-clause"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
@@ -1672,19 +1668,8 @@ This way only the names supplied by the user need to be distinct, which is easie
   Defines a control clause. Each expansion is a control clause, such as <code>when</code>, <code>unless</code>, <code>while</code>, <code>until</code>, <code>finish-if</code>, or <code>begin</code>, or another control clause. Like the built-in controls, it must follow at least one driver.
 </p>
 
-<pre><code>(define-iter-control-clause only-if ()
-  ((only-if test) (when test)))
-
-(iter (for x (in-list '(1 2 3 4)))
-      (only-if (even? x))
-      (collect x))
-  &rArr; (2 4)</code></pre>
-
-
-<h4 id="always-example">A clause from Iterate: <code>always</code>, not in the library</h4>
-
 <p>
-  Iterate for Common Lisp has an <code>always</code> clause [<a href="#ref-2">2</a>]: if its
+  Example: an <code>always</code> clause [<a href="#ref-2">2</a>]; if its
   expression is ever false, the form returns false immediately, and the result expression of the
   collector is not evaluated. As a control clause it is one <code>finish-if</code>:
 </p>
@@ -1707,13 +1692,6 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; #f</code></pre>
 
-<p>
-  The clause leaves the result to the collector, which is what the examples above choose with
-  <code>else</code> and with <code>collect</code>. In Iterate the clause also decides the result,
-  returning the last value of its expression, or true if it was never evaluated; that is what the
-  library's <a href="#collect-and"><code>collect-and</code></a> collector does, so the two halves
-  of the Common Lisp clause are available separately.
-</p>
 <p class="entry" id="define-iter-collector-clause"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
@@ -1785,7 +1763,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   The update expression sees the item variables, and the result expression sees the final state;
-  the state initializer is evaluated once and is form-restricted, so it is a variable, a constant,
+  the state initializer is form-restricted, so it shoulr be either a variable, a constant,
   or a lambda expression, as the empty string below is:
 </p>
 
@@ -1798,7 +1776,6 @@ This way only the names supplied by the user need to be distinct, which is easie
 (iter (for w (in-list '("to" "the" "a")))
       (collect-longest w))
   &rArr; "the"</code></pre>
-<h4 id="collect-average-example">A two-state collector: <code>collect-average</code></h4>
 
 <p>
   A collector can keep more than one piece of state. This clause tracks a running sum and a count in one
@@ -1807,9 +1784,9 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <pre><code>(define-iter-collector-clause collect-average ()
-  ((collect-average value)
+  ((collect-average val)
    (collecting (sum count) (values 0 0)
-               (values (+ sum value) (+ count 1))
+               (values (+ sum val) (+ count 1))
                (if (= count 0) +nan.0 (/ sum count)))))
 
 (iter (for x (in-list '(1 2 3 4)))
@@ -1827,6 +1804,37 @@ This way only the names supplied by the user need to be distinct, which is easie
   <code>5/2</code>; inexact values give an inexact average.
 </p>
 
+<p>
+  A collector can choose its answer by a value rather than by a test, in the spirit of Iterate's
+  gathering clauses [<a href="#ref-2">2</a>]. <code>collect-minimizing</code> keeps two things:
+  the smallest value <code>valexp</code> has taken, and the value <code>exp</code> had on the
+  pass that produced it, which is what it answers with. <code>exp</code> is evaluated only on a
+  pass that lowers the minimum, the comparison is <code>&lt;=</code>, so the last of equal
+  candidates wins, and an input that brings nothing leaves the answer at its initial
+  <code>#f</code>:
+</p>
+
+<pre><code>(define-iter-collector-clause collect-minimizing ()
+  ((collect-minimizing exp valexp)
+   (collecting (minexp minval) (values #f +inf.0)
+     (let ((v valexp))
+       (if (&lt;= v minval) (values exp v) (values minexp minval)))
+     minexp)))
+
+(iter (for x (in-list '(3 -2 5 -1 4)))
+      (collect-minimizing x (abs x)))
+  &rArr; -1
+
+(iter (for x (in-list '()))
+      (collect-minimizing x (abs x)))
+  &rArr; #f</code></pre>
+
+<p>
+  The two expressions are what makes the clause more than a <code>collect-min</code>: here they
+  are a number and its magnitude, and elsewhere they are an item and its length, or an index and
+  the element it reaches.
+</p>
+
 
 <p>
   Derived clauses compose with each other and with the built-in ones, as the clauses of one form:
@@ -1841,14 +1849,13 @@ This way only the names supplied by the user need to be distinct, which is easie
 <h3 id="appendix-definitions">Appendix 1: Sample definitions</h3>
 
 <p>
-  The clauses of this library are within reach of its own definition forms. Each sample below
-  defines one of them as it could be written with
+  The clauses of this library are ordinary macros supporting an internal protocol.
+  Each sample below defines one of them as it could be written with
   <a href="#define-iter-driver-clause"><code>define-iter-driver-clause</code></a> or
   <a href="#define-iter-collector-clause"><code>define-iter-collector-clause</code></a> over the
   primitives <a href="#enumerating"><code>enumerating</code></a> and
-  <a href="#collecting"><code>collecting</code></a>, in the shortest spelling those forms allow: a
-  variable spec of one name is written without parentheses, and an empty field pair is written
-  <code>() (values)</code>. Each sample takes the arguments of the clause's simplest use, where
+  <a href="#collecting"><code>collecting</code></a>.
+  Each sample takes the arguments of the clause's simplest use, where
   the library's clause takes more, and an implementation is free to define any of them
   differently. Control clauses are absent for a reason: the controls are primitive, and a derived
   control expands into one of them, so there is nothing to build them out of.
@@ -1882,7 +1889,8 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <pre><code>(define-iter-driver-clause in-vector ()
-  ((for v (in-vector vec)) (for (v i) (in-vector vec)))
+  ((for v (in-vector vec)) 
+   (for (v i) (in-vector vec)))
   ((for (v i) (in-vector vec))
    (enumerating
      (items end) (let ((items vec)) (values items (vector-length items)))
@@ -1916,12 +1924,13 @@ This way only the names supplied by the user need to be distinct, which is easie
 <h4 id="sample-collectors">Collector clauses</h4>
 
 <p>
-  A collector is one state variable, an update, and a result. <code>collect-sum</code> adds each
+  A common collector is one state variable, an update, and a result. <code>collect-sum</code> adds each
   candidate to the total and answers with it:
 </p>
 
 <pre><code>(define-iter-collector-clause collect-sum ()
-  ((collect-sum x) (collecting total 0 (+ total x) total)))
+  ((collect-sum x) 
+   (collecting total 0 (+ total x) total)))
 
 (iter (for i (up-from 1 5))
       (collect-sum i))
