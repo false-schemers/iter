@@ -1416,7 +1416,7 @@ Generator/Accumulator conventions.
 
 <h3 id="low-level-clauses">Low-level clauses</h3>
 
-<p>These clauses may be used to define new custom clauses via the <code>define-iter-driver-clause</code>, <code>define-iter-control-clause</code>, and <code>define-iter-collector-clause</code> forms.
+<p>These clauses may be used to define new custom clauses via the <code>define-iter-driver-clause</code> and <code>define-iter-collector-clause</code> forms.
 They may be used directly, but they have too many arguments to be readable.</p>
 
 <p>Caveat: these clauses expose many internal variables that may conflict with each other and with
@@ -1426,12 +1426,7 @@ This way only the names supplied by the user need to be distinct, which is easie
 </p>
 
 <p class="entry" id="enumerating"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>outer variables&hairsp;</i>⟩<code> </code>⟨<i>outer initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>item variables&hairsp;</i>⟩<code> </code>⟨<i>item initializer&hairsp;</i>⟩<br/>
-&nbsp;&nbsp;&nbsp;&nbsp;⟨<i>step expression&hairsp;</i>⟩<code>)</code></p>
-<p class="entry"><code>(<b>enumerating</b> </code><span class="category">driver clause</span><br/>
+&nbsp;&nbsp;&nbsp;&nbsp;[⟨<i>outer variables&hairsp;</i>⟩<code> </code>⟨<i>outer initializer&hairsp;</i>⟩]<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>state variables&hairsp;</i>⟩<code> </code>⟨<i>state initializer&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>stop test&hairsp;</i>⟩<br/>
 &nbsp;&nbsp;&nbsp;&nbsp;⟨<i>item variables&hairsp;</i>⟩<code> </code>⟨<i>item initializer&hairsp;</i>⟩<br/>
@@ -1439,7 +1434,10 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   Describes a driver with explicit outer state, iteration state, stop test, item bindings, and
-  step expression. Each of ⟨<i>outer variables&hairsp;</i>⟩, ⟨<i>state variables&hairsp;</i>⟩,
+  step expression. 
+  If ⟨<i>outer variables&hairsp;</i>⟩ and ⟨<i>outer initializer&hairsp;</i>⟩ are omitted,
+  they default to <code>()</code> and <code>(values)</code> respectively.
+  Each of ⟨<i>outer variables&hairsp;</i>⟩, ⟨<i>state variables&hairsp;</i>⟩,
   and ⟨<i>item variables&hairsp;</i>⟩ is one identifier or a parenthesized list of identifiers,
   and the corresponding initializer is an expression returning as many values as there are
   identifiers. ⟨<i>outer initializer&hairsp;</i>⟩ establishes values at driver entry, and
