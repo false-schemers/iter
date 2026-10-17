@@ -103,25 +103,27 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <h3 id="motivation">Purpose and motivation</h3>
 
 <p>
-  Scheme has two kinds of iteration construct. In the first kind the loop is written out: named
+  Scheme has three kinds of iteration construct. In the first the loop is written out: named
   <code>let</code> turns each iteration into a procedure call, so the loop state is the parameter
-  list and the next iteration is an explicit call. In the second kind it is not written out:
-  <code>map</code>, <code>fold</code> and the eager comprehensions of SRFI 42
-  [<a href="#ref-8">8</a>] fix the shape of the iteration and keep its state internal.
-  <code>do</code> is between the two, because its shape is fixed but its state is written out.
-  All three are available in every Scheme, and each of them works for the cases it was designed
-  for.
+  list and the next iteration is an explicit call, and <code>do</code> fixes the shape of that
+  call while leaving its state written out. In the second the loop is inside a procedure:
+  <code>map</code>, <code>for-each</code>, <code>vector-map</code>, <code>string-for-each</code>
+  and their relatives each combine one traversal with one way of using the values it produces. In
+  the third the parts of the loop are named by a clause-based notation, as in Iterate for Common
+  Lisp [<a href="#ref-2">2</a>], foof-loop [<a href="#ref-4">4</a>] and the eager comprehensions
+  of SRFI 42 [<a href="#ref-8">8</a>]. The first two kinds are in every Scheme. The third is not
+  in the report, and the notations that provide it differ from one another.
 </p>
 
 <p>
-  Many ordinary loops do not fit any of the three on its own. Consider a loop that steps through
-  a vector, skips some of its elements, accumulates a result, and stops before the end of the
-  vector when it has accumulated enough. With named <code>let</code>, all four of these tasks are
-  written in one procedure body, where they are interleaved. With a comprehension, the stopping
-  has to be done outside the comprehension, and each kind of accumulation requires a different
-  comprehension. Loops of this kind are common, and the four tasks have names when a programmer
-  talks about them, namely the traversal, the filter, the accumulation and the early exit, but
-  those names do not appear in the program text.
+  Many ordinary loops fit neither of the first two kinds. Consider a loop that steps through a
+  vector, skips some of its elements, accumulates a result, and stops before the end of the vector
+  when it has accumulated enough. Written out, all four of these tasks are in one procedure body,
+  where they are interleaved. Written with the procedures of the second kind, the skipping and the
+  accumulation are two procedures and two traversals, and stopping early is available only in the
+  procedures that have it built in, such as <code>member</code>. Loops of this kind are common, and
+  the four tasks have names when a programmer talks about them, namely the traversal, the filter,
+  the accumulation and the early exit, but those names do not appear in the program text.
 </p>
 
 <h4 id="motivation-styles">What is written instead</h4>
@@ -154,9 +156,8 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   a list has to be rewritten with <code>vector-length</code> and <code>vector-ref</code> to sum a
   vector, and notes that &ldquo;Changes are required throughout the code for only a simple
   conceptual change in the design&rdquo; [<a href="#ref-11">11</a>]. Campbell&rsquo;s foof-loop
-  introduction makes the observation about the iteration patterns themselves: Scheme has no name
-  for iteration over a list or over a vector, and procedures such as <code>map</code> and
-  <code>fold</code> &ldquo;compose poorly&rdquo; [<a href="#ref-4">4</a>].
+  introduction makes the observation about the iteration pattern itself, which Scheme names
+  neither for a list nor for a vector [<a href="#ref-4">4</a>].
 </p>
 
 <p>A loop whose stop test depends on the value it has just read:</p>
@@ -215,19 +216,29 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 </p>
 
 <p>
-  Combinations of this kind are common, and several notations have been proposed for them:
-  <code>do</code> in the report, and then Iterate [<a href="#ref-2">2</a>], foof-loop
-  [<a href="#ref-4">4</a>] and the eager comprehensions of SRFI 42 [<a href="#ref-8">8</a>]. Each
-  of those notations supplies a vocabulary that the language itself does not provide. The
-  loops are therefore common in practice, and the language has no notation for them.
+  The procedures of the second kind do not avoid this work. They divide it differently. Each of
+  them combines one traversal with one way of using the values, so a loop with several concerns
+  becomes several procedure calls: k concerns are k traversals and k&nbsp;&minus;&nbsp;1
+  intermediate structures, unless the implementation removes them. The combinations available are
+  the ones the library provides, so there is a <code>vector-map</code> but no procedure that
+  walks a string and collects into a vector with an index. Early termination is available only
+  where it is built in, as in <code>member</code>, and an index or a second accumulator has to be
+  carried in the state of a fold by hand. <code>map</code> itself is one traversal and one
+  accumulation, combined and given a name. The loops in this section are the cases for which no
+  such name exists.
+</p>
+<p>
+  Loops of this kind are therefore common in practice, and the notations that name their parts
+  are the third kind of construct, none of which is in the report.
 </p>
 
-<h4 id="motivation-roles">The assumption both constructs make</h4>
+<h4 id="motivation-roles">The assumption behind both kinds</h4>
 
 <p>
-  The limitation is not a lack of generality. Both constructs make the same assumption, namely
-  that a loop is a single expression, so that everything the loop does is in one scope and at one
-  point of control. Filtering shows the consequence. In a named <code>let</code>, skipping an
+  The limitation is not a lack of generality. A loop that is written out and a loop inside a
+  procedure make the same assumption, in different ways, namely that the loop is a single
+  expression, so that everything the loop does is in one scope and at one point of control.
+  Filtering shows the consequence for a loop that is written out. In a named <code>let</code>, skipping an
   item is a call that passes every state variable on unchanged, so the call that skips mentions
   state variables that have nothing to do with the test. In a <code>do</code> loop the set of
   state variables is fixed, so each step expression has to specify what happens to an item that
@@ -271,12 +282,12 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 
 <p>
   A named <code>let</code> contains all of these parts, written out and interleaved. A
-  comprehension also contains them, but there they are chosen by the library, and a program that
-  needs a part the library does not provide cannot supply it. In neither construct can a single
-  part be named on its own. The limitation is therefore in the design of both constructs, not in
-  a particular implementation of them: what is missing is a notation for parts that a loop
-  contains in any case. Such a notation does not have to be a third iteration construct, since it
-  can expand into the first one.
+  higher-order procedure also contains them, but there they are chosen by the library, and a
+  program that needs a combination the library does not provide cannot assemble one from the
+  parts. In neither kind can a single part be named on its own. The limitation is therefore in
+  the design of both kinds, not in a particular implementation of them: what the standard
+  language has no notation for is the parts that a loop contains in any case. Such a notation
+  need not be a new kind of loop, since it can expand into the first kind.
 </p>
 
 <h3 id="design">Design</h3>
@@ -365,17 +376,17 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <h4 id="design-regimes">Loops and comprehensions as special cases</h4>
 
 <p>
-  These forms are not a third iteration construct, because both of the existing constructs are
-  special cases of them. A form with one driver clause, no control clauses and a collector clause
+  These forms are not a fourth kind of loop, because the first two kinds are special cases of
+  them. A form with one driver clause, no control clauses and a collector clause
   is a comprehension: <code>(iter (for x (in-list l)) (collect (f x)))</code> computes a map, and
   the same form with <code>collect-sum</code> computes a fold. A form in which the accumulation is
   written out is the loop that the form expands into: a trailing <code>begin</code> clause is the
   collector of a loop that is executed for its side effects, which is why no separate form is
   needed for such loops, and a <code>collecting</code> clause whose state variables are chosen by
-  the program is the named <code>let</code> that would otherwise be written by hand. The two
-  constructs of the first section are therefore two restrictions of the clause list. A form
-  without control clauses, whose accumulation is one of the collectors provided, is a
-  comprehension, and a form whose state and accumulation are written out is a loop.
+  the program is the named <code>let</code> that would otherwise be written by hand. The first two kinds
+  are therefore two restrictions of the clause list. A form without control clauses, whose
+  accumulation is one of the collectors provided, does what a higher-order procedure does, and a
+  form whose state and accumulation are written out is the loop it expands into.
 </p>
 
 <h4 id="motivation-nested">Nested loops with threaded accumulation</h4>
@@ -446,6 +457,58 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   broader grammars of some existing loop languages.
   <a href="#appendix-comparison">Appendix 4: Qualitative comparison</a> sets this profile against
   those facilities.
+</p>
+<h4 id="design-flat">Clauses without bodies</h4>
+
+<p>
+  The clauses are a flat list, and no clause encloses the clauses after it. A <code>let</code>
+  clause binds its variables for the clauses that follow rather than for a body of its own, and a
+  <code>when</code> clause takes a test and filters the clauses that follow rather than guarding
+  a body. The only clause that contains clauses is an <code>iter</code> group, which contains
+  drivers and acts as one driver. The reason for this shape is that an iteration form is not
+  Scheme. A form with nested bodies would resemble Scheme, and a reader would then expect of it
+  what Scheme promises for a body, which a clause list cannot promise.
+</p>
+
+<p>
+  The choice also has consequences for the specification.
+</p>
+
+<ul>
+  <li>
+    A body would need a continuation. The value of <code>(when
+    </code>⟨<i>test&hairsp;</i>⟩<code>
+    </code>⟨<i>expression&hairsp;</i>⟩<code> ...)</code> in Scheme is the value of
+    its last expression, whereas a body in a clause list would have to mean the remaining
+    clauses, which is a different thing with the same spelling.
+  </li>
+  <li>
+    The order of the clause categories is a property of positions in a list, so it can be checked
+    by position and a syntax error can name one. In a tree of bodies it would be a property of the
+    tree.
+  </li>
+  <li>
+    Every expression of a form sits in a named argument position of some clause, which is what
+    lets the expansion place it without analyzing it, as
+    <a href="#design-translation">Expansion and cost</a> describes. A body is an unnamed position,
+    so each expression in one would have to be classified.
+  </li>
+  <li>
+    One scope rule covers the whole form, namely that the bindings of a clause cover the clauses
+    after it.
+  </li>
+  <li>
+    A clause list splices. The expansion of a derived clause is a clause, and an <code>iter</code>
+    clause is a clause that holds clauses, so neither has to say where a body would go.
+  </li>
+</ul>
+
+<p>
+  The cost of the choice is that <code>when</code>, <code>unless</code>, <code>let</code>,
+  <code>begin</code> and <code>else</code> appear in clause position with the spelling of the
+  Scheme forms, and they are the same bindings, as
+  <a href="#library">Library interface</a> states. They are read as clauses because of where they
+  appear and not because they are different identifiers.
 </p>
 
 
@@ -770,14 +833,14 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <h4 id="rationale-coda">Summary</h4>
 
 <p>
-  The classification at the beginning of this chapter can be stated with three entries instead of
-  two: a loop in which the iteration is written out, a comprehension in which it is not, and a
-  clause list in which the parts of a loop are named individually and which expands into the first
-  of the three. Under that classification the loops of
-  <a href="#motivation-styles">What is written instead</a> are clause lists with some of their
-  parts combined by hand, and the flag at each level of a nest, the end test written again for
-  each type of sequence and the accumulator passed from call to call are properties of the
-  notation that was available for them rather than of the loops themselves.
+  This facility belongs to the third kind of construct named at the beginning of this chapter:
+  the parts of a loop are named individually, and the form expands into the first kind.
+  <a href="#appendix-comparison">Appendix 4: Qualitative comparison</a> states what distinguishes
+  it from the other notations of that kind. Under this classification the loops of
+  <a href="#motivation-styles">What is written instead</a> are clause lists whose parts have been
+  combined by hand, and the flag at each level of a nest, the end test written again for each type
+  of sequence and the accumulator passed from call to call are properties of the notation that was
+  available for them rather than of the loops themselves.
 </p>
 
 <h2 id="specification">Specification</h2>
