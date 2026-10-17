@@ -459,8 +459,8 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   The iteration forms are intended to be hygienic and implementable with
   <code>syntax-rules</code>. The sample implementations use recursive control flow and explicit
   state passing for loop and collector state; user-supplied expressions may nevertheless perform
-  side effects. Clause definitions delegate to established driver or collector forms, so a clause
-  definition does not need a numeric phase annotation. The design favors a small common
+  side effects. Clause definitions delegate to established or previously defined driver or collector forms. 
+  The design favors a small common
   vocabulary and a readily stated ordering protocol over the broader grammars of some existing
   loop languages. <a href="#appendix-comparison">Appendix 4: Qualitative comparison</a> sets this
   profile against those facilities.
@@ -553,9 +553,9 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 
 <p>
   <code>while</code> and <code>until</code> end a traversal rather than discarding one value.
-  In <code>iter</code>, they terminate the form. In <code>iter*</code>, they terminate the
-  innermost enclosing driver or <code>iter</code> clause and resume its enclosing
-  traversal, retaining the collector state. The tests can inspect current item bindings;
+  In <code>iter</code>, they stop the iteration as if the inputs were exausted. In <code>iter*</code>, 
+  they stop the innermost enclosing iteration as if it was exausted and resume its enclosing
+  iteration, retaining the collector state. The tests can inspect current item bindings;
   for example:
 </p>
 
@@ -897,7 +897,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 </p>
 
 <p>
-  The effect of these restrictions is to let the related parts of a clause, such as an
+  The idea behind these restrictions is to let the related parts of a clause, such as an
   initializer, a step expression and a result form, stay together, while leaving the surrounding
   form free to put them where the control flow needs them. The rules are local, few in number,
   and statically enforced; the forms look right, do what is expected, and expand into efficient
