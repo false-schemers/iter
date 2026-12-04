@@ -103,6 +103,257 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <h3 id="motivation">Purpose and motivation</h3>
 
 <p>
+  What is iteration? For the purposes of this SRFI, we propose the following definition:
+  iteration is the repeated execution of some code with parameter values that change
+  in a regular way. Each turn either ends by exiting on a condition (one or more such exits are possible), 
+  or continues by executing the same code with changed parameter values; the execution can
+  produce side effects.
+  This definition covers only tail recursion used as a repetition mechanism, not recursion
+  that leads to a nested computation.
+</p>
+
+<p>
+  Scheme standards offer a simple and explicit language mechanism for describing iteration: named
+  <code>let</code>. Besides cyclic computation, it permits computation that is wholly or
+  partly nested, and is therefore more general than iteration requires.
+</p>
+
+<p>
+  As researchers have repeatedly noted [<a href="#ref-4">4</a>] [<a href="#ref-11">11</a>], 
+  named <code>let</code> is not free of shortcomings.
+  In many cases, algorithms written with it are hard to read. It is difficult to follow which
+  variables change in each iteration, for two reasons: the place where a variable is defined is
+  separated from the places where its new value is computed (and there may be several such places),
+  and the principle behind the dispersed changes is hard to discern. 
+</p>
+
+<p>
+  Another difficulty is the absence in named <code>let</code> of any means for grouping
+  expressions that serve a common task. This leads to the often noted difficulty of replacing
+  one kind of abstract element of an iteration by another. The same sum, first over a list and
+  then over a vector:
+</p>
+
+<pre><code>(let loop ((xs '(1 3 5 7 9)) (total 0))
+  (if (null? xs)
+      total
+      (loop (cdr xs) (+ total (car xs)))))
+  &rArr; 25</code></pre>
+
+<pre><code>(let ((v '#(1 3 5 7 9)))
+  (let loop ((i 0) (total 0))
+    (if (= i (vector-length v))
+        total
+        (loop (+ i 1) (+ total (vector-ref v i))))))
+  &rArr; 25</code></pre>
+
+<p>
+  In the two versions the components responsible for traversing the elements are spread
+  through the whole iteration rather than gathered in one place. The versions differ in three
+  places: the end test, the expression that produces the next state, and the expression that
+  obtains the element. Changing the type of the sequence therefore requires three edits. As
+  the algorithm becomes more involved and the number of interacting loop elements grows, the
+  situation only gets worse.
+</p>
+
+<p>
+  In the end, named <code>let</code> is universal, but often inconvenient. 
+  It is indispensable when an iteration
+  is really complex and requires direct, detailed control over the changes and over the transfer of
+  control. But in frequent and fairly simple cases, one wants a mechanism whose simplicity matches
+  the task, and which signals by its very use that the case is simple.
+</p>
+
+
+<p>
+  Scheme&rsquo;s standard offers two more ways of specifying iterative algorithms: the <code>do</code> form, 
+  and specialized higher-order procedures.
+  Specialized procedures describe some kinds of iteration very briefly and readably:
+  <code>(map car l)</code> builds the list of first elements of the pairs in <code>l</code> list, in their
+  order of occurance. Each new revision of the standard adds more of them, but one cannot expect there
+  ever to be enough. Iteration is combinatorial by its very nature, and ready-made recipes can cover
+  only the most popular combinations. <!-- Each procedure combines one traversal with one way of using the
+  values it produces, so a loop with several concerns becomes several procedure calls: <var>k</var>
+  concerns mean <var>k</var> traversals and <var>k</var> &minus; 1 intermediate structures, unless the
+  implementation removes them. The library may provide <code>vector-map</code>, but there is no
+  procedure that walks a string and collects the results into a vector along with an index. Early
+  termination is available only where it is built in, as in <code>member</code>, and an index or a
+  second accumulator has to be carried by hand in the state of a fold. -->
+</p>
+
+<p>
+  The <code>do</code> construct offers an alternative. Each changing parameter is described compactly,
+  by its name, its initial value, and its value for the next pass. This makes its evolution easy to
+  follow and gives it a mnemonic meaning. For example, the clause <code>[l lst (cdr l)]</code>
+  describes a sequential traversal of <code>lst</code> by dropping its first element on each
+  iteration.
+</p>
+
+<p>
+  For numeric iteration, where the loop parameter is also the enumerated element, <code>do</code> is
+  both short and convenient. The trouble starts when there are several clauses and the termination
+  condition is separated from the enumerations it is logically tied to. It is especially hard to
+  filter input elements when the logic requires more than one condition for re-entering the loop:
+  auxiliary variables have to be introduced, and <code>do</code> becomes unreadable. It does not help that
+  the loop variable is often not the element itself, but a <em>cursor&thinsp;</em> from which the element
+  is obtained by yet another operation. And in functional code the body of <code>do</code> goes
+  unused, because it exists only to produce side effects.
+</p>
+
+
+<h4 id="motivation-examples">Examples</h4>
+
+<p>
+  The loops in this section are correct, and they are the usual way of writing what they do. They are
+  shown here because a large part of each one deals with the mechanics of the loop rather than with
+  the task.
+</p>
+
+<p>A loop whose stop test depends on the value it has just read:</p>
+
+<pre><code>(let ((port (open-input-string "1 a 2 3 b 5")))
+  (let continue ((count 0))
+    (let ((item (read port)))
+      (if (eof-object? item)
+          count
+          (continue (if (and (number? item) (odd? item))
+                        (+ count 1)
+                        count))))))
+  &rArr; 3</code></pre>
+
+<pre><code>(let ((port (open-input-string "1 a 2 3 b 5")))
+  (do ((item (read port) (read port))
+       (count 0 (if (and (number? item) (odd? item)) (+ count 1) count)))
+      ((eof-object? item) count)))
+  &rArr; 3</code></pre>
+
+<p>
+  In the named <code>let</code> version, the read, the test and the update appear in that order. The
+  <code>do</code> version is also correct, but only because the step expression for <code>item</code>
+  reads the next item while the step expression for <code>count</code> still refers to the current
+  one. The order of evaluation has to be worked out before the loop can be read.
+</p>
+
+<p>A value that has to leave a nest of loops:</p>
+
+<pre><code>(let outer ((i 1))
+  (if (&gt; i 5)
+      #f
+      (let inner ((j 1))
+        (cond ((&gt; j 5) (outer (+ i 1)))
+              ((= (* i j) 12) (list i j))
+              (else (inner (+ j 1)))))))
+  &rArr; (3 4)</code></pre>
+
+<pre><code>(let ((found #f))
+  (do ((i 1 (+ i 1)))
+      ((or found (&gt; i 5)) found)
+    (do ((j 1 (+ j 1)))
+        ((or found (&gt; j 5)))
+      (if (= (* i j) 12)
+          (set! found (list i j))))))
+  &rArr; (3 4)</code></pre>
+
+<p>
+  The two constructs behave differently in this case. In the named <code>let</code> version, each loop
+  is a procedure call, so returning from both loops is a tail call. A <code>do</code> loop evaluates
+  its body for effect and takes its value from its own exit expression, so an inner <code>do</code>
+  cannot return a value to an outer one. The flag is therefore not optional, and every loop in the
+  nest has to test it.
+</p>
+
+<p>Filtering, with every odd number logged and its square collected:</p>
+
+<pre><code>(let loop ((xs '(1 2 3 4 5)) (log '()) (squares '()))
+  (cond ((null? xs)
+         (list (reverse squares) (reverse log)))
+        ((odd? (car xs))
+         (loop (cdr xs)
+               (cons (car xs) log)
+               (cons (* (car xs) (car xs)) squares)))
+        (else
+         (loop (cdr xs) log squares))))
+  &rArr; ((1 9 25) (1 3 5))</code></pre>
+
+<pre><code>(do ((xs '(1 2 3 4 5) (cdr xs))
+     (log '() (if (odd? (car xs)) (cons (car xs) log) log))
+     (squares '() (if (odd? (car xs))
+                      (cons (* (car xs) (car xs)) squares)
+                      squares)))
+    ((null? xs) (list (reverse squares) (reverse log))))
+  &rArr; ((1 9 25) (1 3 5))</code></pre>
+
+<p>
+  In both versions the filter is a single test, and in both it affects every state variable of the
+  loop. In a named <code>let</code>, skipping an item is a call that passes every state variable on
+  unchanged, so the call that skips mentions variables that have nothing to do with the test. In a
+  <code>do</code> loop the set of state variables is fixed, so each step expression has to say what
+  happens to an item that its own variable does not depend on.
+</p>
+
+
+<h4 id="motivation-ec">SRFI 42 and clause-based notations</h4>
+
+<p>
+  The proposed solution has much in common with SRFI 42: Eager Comprehensions (EC)
+  [<a href="#ref-8">8</a>]. Like EC, it is a form made of a sequence of clauses (EC calls them
+  &ldquo;qualifiers&rdquo;) that serve as building blocks of the loop. The elementary blocks, and the
+  ways of combining them, are similar, but the details differ, and the forms read quite differently.
+  The notation of EC goes back to set comprehensions, which are used widely in set theory. In simple
+  cases it is convenient and clear. In recent years, similar notations have become part of many
+  programming languages, although the variants differ considerably. Clause-based notations of this
+  kind also appear in Iterate for Common Lisp [<a href="#ref-2">2</a>] and in foof-loop
+  [<a href="#ref-4">4</a>].
+</p>
+
+<p>
+  EC has real strengths: functional richness, compactness, expressiveness, relatively efficient
+  generated code, and extensibility. Its weaknesses partly come from the same features. Compactness
+  works against clarity in complex cases. The model of loop exit checks, which is a combination of
+  generators and tests, is complicated. Static and dynamic constructs are mixed (the
+  &ldquo;dispatch&rdquo; element), and it is hard to tell the scope of variables and the order in which
+  checks are performed. The basic mechanism for defining new qualifiers does not support several
+  iteration variables. If several are needed, they must be aggregated dynamically, for example by
+  collecting them into a list on each iteration, which may cost performance.
+</p>
+
+<!-- hr/>
+
+
+<h3 id="design">Design</h3>
+
+<p>
+  The proposed facility provides a notation for the parts. An iteration form is a list of clauses in a fixed
+  order: one or more driver clauses, then zero or more control clauses, and then one collector clause.
+  A driver clause is a traversal. A control clause determines what is passed on and when a traversal
+  ends. The collector clause keeps the state of the accumulation and produces the result. The collector
+  clause is required, so every form has a result. The order of the clauses is checked when the form is
+  expanded.
+</p>
+
+<p>
+  Compared with EC, the design avoids the problems listed above. Exits are stated by the clauses
+  themselves, not by a combination of generators and checks. The form has no dispatch, so it does not
+  mix static and dynamic elements. The order of the clauses is fixed and checked at expansion time, so
+  there is no question of which check comes first. Several driver clauses can advance together, so
+  several iteration variables need no dynamic aggregation. The form expands into named <code>let</code>,
+  so it adds no new kind of loop.
+</p>
+
+<p>
+  There are two iteration forms, for the two common relations between drivers. In <code>iter</code> the
+  drivers advance together, and the form ends when the shortest of them ends. In <code>iter*</code> each
+  driver runs for every step of the drivers before it. The clauses themselves are never nested inside
+  one another; the nesting is in the meaning of <code>iter*</code>, not in its text.
+</p>
+
+<p>
+  The design has its own costs. Its clauses form a linear sequence without nesting, and it is less
+  compact than EC. This is a deliberate compromise between readability and meeting users&rsquo;
+  expectations. Clauses are not expressions, and nesting them could confuse users.
+</p>
+
+<p>
   Scheme has three kinds of iteration construct. In the first the loop is written out: named
   <code>let</code> turns each iteration into a procedure call, so the loop state is the parameter
   list and the next iteration is an explicit call, and <code>do</code> fixes the shape of that
@@ -290,6 +541,8 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   need not be a new kind of loop, since it can expand into the first kind.
 </p>
 
+<hr/ -->
+
 <h3 id="design">Design</h3>
 
 <p>
@@ -309,8 +562,13 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <p>
   A <em>clause</em> is a syntactic component of an iteration form. A <em>driver clause</em>
   supplies successive values and determines when its traversal ends; a <em>control clause</em>
-  filters candidates, terminates a traversal, or returns early; and a <em>collector clause</em>
-  accumulates the result. These are also called drivers, controls, and collectors. The <code>iter*</code>-only clause is <code>let</code>. An <em>iter clause</em> is a driver clause that groups driver clauses. A <em>begin control</em> runs its expressions for effect and then continues with the remaining clauses; it is legal in both <code>iter</code> and <code>iter*</code>. A <em>trailing begin clause</em> is a collector clause, which this specification also calls a <em>begin collector</em>.
+  filters candidates (the state and the set of bound per-item variables), terminates a traversal, 
+  or returns early; and a <em>collector clause</em>
+  accumulates the result. These are also called drivers, controls, and collectors. 
+  The <code>iter*</code>-only clause is <code>let</code>. An <em>iter clause</em> is a driver 
+  clause that groups driver clauses. A <em>begin control</em> runs its expressions for effect 
+  and then continues with the remaining clauses; it is legal in both <code>iter</code> and <code>iter*</code>. 
+  A <em>trailing begin clause</em> is a collector clause, which this specification also calls a <em>begin collector</em>.
 </p>
 
 <p>
@@ -321,7 +579,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <h4 id="design-direct">The same loops as clause lists</h4>
 
 <p>
-  The loops of <a href="#motivation-styles">What is written instead</a> can be written as clause
+  The loops demonstrated in the previous sections can be written as clause
   lists. The sum over a list and the sum over a vector differ in one word, because the traversal
   is one clause and the accumulation is another. The collector appears once, at the end of the
   form, and the same collector can be used with any driver.
@@ -444,7 +702,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   determine where an expression belongs. The bounds of a driver and the initial value of a
   collector are evaluated once, before the loop, because the position they occupy in the clause
   says that this is the kind of argument they are; step and update expressions are evaluated on
-  each iteration for the same reason. The restrictions on some of these arguments follow from
+  each iteration for the same reason. The (enforceable) restrictions on some of these arguments follow from
   this. The initial value of a collector must be a variable, a constant, or a lambda expression,
   and an exit expression cannot refer to per-item variables, because in the expansion neither of
   them is in the scope where the expression is placed. The clause descriptions state which
@@ -517,7 +775,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <p>
   Each example below exercises one of the rules stated above, and the sentence after it says which
   part of the rule produces the result. The examples introduce the clauses one at a time;
-  <a href="#motivation-styles">What is written instead</a> compares several of the same features
+  previous sections compare several of the same features
   with named <code>let</code> and <code>do</code>. The examples are newly written or adapted from
   the cited foof-loop and SRFI 42 examples; the proposed forms are not translations of programs in
   there.
@@ -528,9 +786,9 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   original uses an <code>up-from</code> iterator and a list accumulator [<a href="#ref-4">4</a>]:
 </p>
 
-<pre><code>(define (list-tabulate length procedure)
+<pre><code>(define (list-tabulate length proc)
   (iter (for index (up-from 0 length))
-        (collect (procedure index))))
+        (collect (proc index))))
 
 (list-tabulate 4 (lambda (i) (* i i)))  &rArr; (0 1 4 9)</code></pre>
 
@@ -559,14 +817,13 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 <p>
   The Iterate manual illustrates gathering values only when a test succeeds
   [<a href="#ref-2">2</a>]. This Scheme version counts exact odd integers in a heterogeneous list.
-  The ordered guards first restrict the values to numbers and then to exact integers, the domain
+  The ordered guards first restrict the values to exact integers, the domain
   required by <code>odd?</code>:
 </p>
 
 <pre><code>(define (count-odd-numbers items)
   (iter (for item (in-list items))
-        (when (number? item))
-        (when (and (integer? item) (exact? item)))
+        (when (and (number? item) (exact-integer? item)))
         (when (odd? item))
         (collect-sum 1)))
 
@@ -783,6 +1040,11 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
         (collect-string ch)))
   &rArr; "ab\\c"</code></pre>
 
+<p>
+  Note that although <code>iter</code>-based solution is longer, it is built from reusable
+  components, which will shorten the code if used more than once.
+</p>
+
 <h4 id="motivation-limits">Limits and related work</h4>
 
 <p>
@@ -836,11 +1098,11 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   This facility belongs to the third kind of construct named at the beginning of this chapter:
   the parts of a loop are named individually, and the form expands into the first kind.
   <a href="#appendix-comparison">Appendix 4: Qualitative comparison</a> states what distinguishes
-  it from the other notations of that kind. Under this classification the loops of
+  it from the other notations of that kind. <!-- Under this classification the loops of
   <a href="#motivation-styles">What is written instead</a> are clause lists whose parts have been
   combined by hand, and the flag at each level of a nest, the end test written again for each type
   of sequence and the accumulator passed from call to call are properties of the notation that was
-  available for them rather than of the loops themselves.
+  available for them rather than of the loops themselves. -->
 </p>
 
 <h2 id="specification">Specification</h2>
@@ -988,7 +1250,8 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 
 <p>
   An <code>iter*</code> form has at least one driver clause and one terminal collector clause.
-  Each ⟨<i>clause&hairsp;</i>⟩ is a driver clause (including an <code>iter</code> clause), a control clause (including a begin control), or a <code>let</code> clause. A control clause must follow at least one driver; a <code>let</code> clause may stand in any position except the last. The final clause is a collector clause, and it may be a trailing <code>begin</code> clause. Drivers and controls may be
+  Each ⟨<i>clause&hairsp;</i>⟩ is a driver clause (including an <code>iter</code> clause), a control clause 
+  (including a <code>begin</code> control), or a binding (<code>let</code>) clause. A control clause must follow at least one driver; a <code>let</code> clause may stand in any position except the last. The final clause is a collector clause, and it may be a trailing <code>begin</code> clause. Drivers and controls may be
   interleaved in clause order; each later driver is nested inside the clauses preceding it
   (cf. <code>let*</code> scope). The form ends in exactly one collector clause and returns its result,
   unless a two-argument <code>finish-if</code> clause interferes as described above.
@@ -1022,8 +1285,8 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   <code>begin</code> control evaluates its expressions in order each time control reaches it, 
   and then continues with the remaining clauses. A
   <code>let</code> clause evaluates its initializers when reached, using the bindings in scope
-  at that position; as in Scheme's ordinary parallel <code>let</code>, the bindings introduced
-  by one clause are not visible in its own initializer expressions. Peer drivers inside an
+  at that position; as in Scheme's ordinary <code>let</code>, the bindings introduced
+  by one clause are not visible in its own and its peers' initializer expressions. Peer drivers inside an
   <code>iter</code> clause are initialized at the same nesting level, and their
   initializers cannot refer to values yielded by any member of that group, including the member itself.
 </p>
@@ -1060,8 +1323,8 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   names. A name bound to an item of a sequence, for example, cannot be used once the sequence is
   exhausted, because there is no longer an item for it to denote; and an expression that belongs
   to the form as a whole, such as a collector's initial value, can refer to no iteration variable
-  at all. Such a limitation is a static property of the code, and it is enforced at expand time:
-  a syntax error is reported if it is not satisfied. An argument limited in this way is called
+  at all. Such a limitation is a static property of the code, and it should be enforced at expand time:
+  a syntax error should be reported if it is not satisfied. An argument limited in this way is called
   access-restricted, and the clause that takes it says so.
 </p>
 
@@ -1069,8 +1332,8 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   A similar situation arises with side effects: for some arguments it is not clear how many times
   the expression will be evaluated, or how its effects are staged against the other effects of
   the code. Wherever that ambiguity exists, the argument is restricted to expressions that cannot
-  cause an effect: a variable, a constant, or a lambda expression. This limitation is also
-  enforced at expand time. An argument limited in this way is called form-restricted, and the
+  cause an effect: a variable, a constant, or a lambda expression. This limitation should also
+  be enforced at expand time. An argument limited in this way is called form-restricted, and the
   clause that takes it says so.
 </p>
 
@@ -1078,7 +1341,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   These restrictions keep the related parts of a clause, such as an initializer, a step
   expression and a result form, together in the clause, while leaving the surrounding form free
   to put them where its control flow requires. Each restriction is a property of one argument of
-  one clause, and all of them are enforced when the form is expanded.
+  one clause, and all of them should be enforced when the form is expanded.
 </p>
 
 <p>
@@ -1136,24 +1399,24 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 <p class="entry" id="in-list"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>rest&hairsp;</i>⟩<code>) (<b>in-list</b> </code>⟨<i>list&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
-  ⟨<i>list&hairsp;</i>⟩ must be a proper list. Yields its elements in order and terminates at
+  It is an error if ⟨<i>list&hairsp;</i>⟩ is not a proper list. The enumerator yields its elements in order and terminates at
   its end. In the two-variable form, ⟨<i>rest&hairsp;</i>⟩ is bound to the current remaining
-  list, including the pair whose car is the current item.
+  list, starting with the pair whose car is the current item.
 </p>
 
 <p class="entry" id="in-lists"><code>(for </code>⟨<i>heads&hairsp;</i>⟩<code> (<b>in-lists</b> </code>⟨<i>lists&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>heads&hairsp;</i>⟩<code> </code>⟨<i>tails&hairsp;</i>⟩<code>) (<b>in-lists</b> </code>⟨<i>lists&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
-  ⟨<i>lists&hairsp;</i>⟩ must be a nonempty proper list of proper lists. Yields a list
+  It is an error if ⟨<i>lists&hairsp;</i>⟩ is not a nonempty proper list of proper lists. The enumerator yields a list
   containing the current head of each input list and terminates as soon as any input list is
   empty. In the two-variable form, ⟨<i>tails&hairsp;</i>⟩ is the current list of remaining input
   lists.
 </p>
 
-<p class="entry" id="in-unfold"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-unfold</b> </code>⟨<i>stop?&hairsp;</i>⟩<code> </code>⟨<i>get-item&nbsp;procedure&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-unfold</b> </code>⟨<i>stop?&hairsp;</i>⟩<code> </code>⟨<i>get-item&nbsp;procedure&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="in-unfold"><code>(for </code>⟨<i>item&hairsp;</i>⟩<code> (<b>in-unfold</b> </code>⟨<i>stop?&thinsp;</i>⟩<code> </code>⟨<i>get-item&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&thinsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+                 <code>(for (</code>⟨<i>item&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-unfold</b> </code>⟨<i>stop?&thinsp;</i>⟩<code> </code>⟨<i>get-item&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>seed&thinsp;</i>⟩<code>))</code><span class="category">driver clause</span></p>
 <p>
-  Evaluates the procedure expressions and ⟨<i>seed&hairsp;</i>⟩ once per driver entry. Before
+  Evaluates the procedure expressions and ⟨<i>seed&thinsp;</i>⟩ once per driver entry. Before
   each item, calls the stop procedure on the current state; a true result terminates the driver.
   Otherwise it yields the result of applying the get-item procedure to the state and advances by applying
   the successor to the state. The two-variable form also binds the current state. Values are
@@ -1195,7 +1458,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   Applies the reader repeatedly to the port and yields each result until the predicate accepts
   it. The defaults are <code>(current-input-port)</code>, <code>read</code>, and
   <code>eof-object?</code>. The first datum is read when the driver is initialized; in the
-  two-variable form, ⟨<i>state&hairsp;</i>⟩ is the current datum.
+  two-variable form, ⟨<i>state&hairsp;</i>⟩ is the port.
 </p>
 
 <p class="entry" id="in-file"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
@@ -1204,26 +1467,26 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   Opens the named file and reads values as in <code>in-port</code>. The defaults are
   <code>read</code> and <code>eof-object?</code>. The port is closed on ordinary exhaustion.
   Whether the port is closed after an early return is unspecified. The optional
-  ⟨<i>state&hairsp;</i>⟩ is the current datum.
+  ⟨<i>state&hairsp;</i>⟩ is the port.
 </p>
 
 <p class="entry" id="in-generator"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Calls the zero-argument generator procedure for successive values, stopping when the predicate
-  accepts the current value. The default predicate is <code>eof-object?</code>. The two-variable
-  form also binds the current value as state. The default protocol is the generator protocol of
-  SRFI 158 [<a href="#ref-10">10</a>].
+  accepts the current value. The default predicate is <code>eof-object?</code> as prescribed by 
+  the generator protocol of SRFI 158 [<a href="#ref-10">10</a>]. The optional
+  ⟨<i>state&hairsp;</i>⟩ is the generator itself.
 </p>
 
 <p class="entry" id="in-progression"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>continue?&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>compare?&hairsp;</i>⟩<code> </code>⟨<i>limit&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+                 <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>continue?&thinsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
+                 <code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code> </code>⟨<i>compare?&thinsp;</i>⟩<code> </code>⟨<i>limit&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
                  <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-progression</b> </code>⟨<i>argument&hairsp;</i>⟩<code><sup>+</sup>))</code><span class="category">driver clause</span></p>
 <p>
   Yields the current state, then computes the next state by applying the successor to the state
-  and ⟨<i>by&hairsp;</i>⟩. With ⟨<i>continue?&hairsp;</i>⟩, it continues while that predicate
-  holds of the state. With ⟨<i>compare?&hairsp;</i>⟩ and ⟨<i>limit&hairsp;</i>⟩, it continues
+  and ⟨<i>by&hairsp;</i>⟩. With ⟨<i>continue?&thinsp;</i>⟩, it continues while that predicate
+  holds of the state. With ⟨<i>compare?&thinsp;</i>⟩ and ⟨<i>limit&hairsp;</i>⟩, it continues
   while the comparison of the state against the limit holds. With neither test, the progression
   is unbounded. The two-variable form accepts the same arguments as the one-variable forms and
   binds the current value and state. The procedure and argument expressions are evaluated once
@@ -1280,9 +1543,9 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   at the group's nesting level, and a member may be any driver clause: <code>for</code>,
   <code>enumerating</code>, a driver clause defined with
   <code>define-iter-driver-clause</code>, or a nested <code>iter</code> clause. Membership is decided
-  by what a clause does, not by its surface name. Every member must be a driver clause: a control
-  clause, a collector clause, a <code>let</code> clause, a begin control, or an empty group is a
-  syntax error.
+  by what a clause does, not by its surface name. Every member should be a driver clause: providing
+  a control clause, a collector clause, a <code>let</code> clause, a begin control, or an empty group should
+  result in a syntax error reported at expansion time.
 </p>
 <p>
   In <code>iter</code>, the members are spliced in at the position of the group. They act as peer
@@ -1302,13 +1565,18 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
     clauses can inspect the produced items. Termination does not undo item production or earlier effects.
 </p>
 <p>
-  A local driver exit via <code>while</code> or <code>until</code> does not finalize the collector. A true two-argument <code>finish-if</code> test instead returns the value of its expression immediately. A filtering
-  control does not terminate the form. None of these successful termination or early-return
+  A local exit via <code>while</code> or <code>until</code> keeps the currently collected value. 
+  A true two-argument <code>finish-if</code> test returns the value of its second expression instead. 
+  A filtering control does not terminate the form. None of these successful termination or early-return
   controls passes the triggering item to the collector.
 </p>
 
 <p>
-  Control expressions are evaluated for the current candidate, so they can refer to the iteration state variables and per-item variables of the drivers in scope. For example, a <code>while</code> test can refer to a per-item variable, the test of a <code>finish-if</code> clause can refer to an iteration state variable, and the value expression of a two-argument <code>finish-if</code> can refer to a per-item variable. No control expression is restricted.
+  Control expressions are evaluated for the current candidate, so they can refer to the iteration state 
+  variables and per-item variables of the drivers in scope. For example, a <code>while</code> test can 
+  refer to a per-item variable, the test of a <code>finish-if</code> clause can refer to an iteration 
+  state variable, and the value expression of a two-argument <code>finish-if</code> can refer to a 
+  per-item variable. No control expression is restricted.
 </p>
 
 <p><small>
@@ -1352,7 +1620,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 <p>
   Evaluates its expressions in order, for effect, each time control reaches its position in the
   clause sequence, and then continues with the remaining clauses. It never skips the current
-  candidate, and its expressions yield no value. It is legal in intermediate positions in both <code>iter</code> and
+  candidate, and its expressions' values are ingnored. It is legal in intermediate positions in both <code>iter</code> and
   <code>iter*</code>, subject to the same placement restrictions as the other controls: it must
   follow at least one driver. With no expressions, it is a no-op.
 </p>
@@ -1485,12 +1753,12 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   first false value. If no value reaches the collector, returns <code>#t</code>.
 </p>
 
-<p class="entry" id="collect-fold"><code>(<b>collect-fold</b> </code>⟨<i>kons&hairsp;</i>⟩<code> </code>⟨<i>seed&hairsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
+<p class="entry" id="collect-fold"><code>(<b>collect-fold</b> </code>⟨<i>kons&hairsp;</i>⟩<code> </code>⟨<i>seed&thinsp;</i>⟩<code> </code>⟨<i>expression&hairsp;</i>⟩<code>)</code><span class="category">collector clause</span></p>
 <p>
   A left fold in encounter order. For each candidate, ⟨<i>kons&hairsp;</i>⟩ is evaluated and applied to the candidate and the current 
-  accumulator, and the value it returns becomes the next accumulator. The ⟨<i>seed&hairsp;</i>⟩ expression is form-restricted:
+  accumulator, and the value it returns becomes the next accumulator. The ⟨<i>seed&thinsp;</i>⟩ expression is form-restricted:
   it must be a variable, a constant, or a lambda expression, and it cannot refer to any iteration variable; compute any other seed
-  outside the form and refer to it by name. If no value reaches the collector, the value of ⟨<i>seed&hairsp;</i>⟩ is returned. 
+  outside the form and refer to it by name. If no value reaches the collector, the value of ⟨<i>seed&thinsp;</i>⟩ is returned. 
   For example, <code>(collect-fold cons '() x)</code> returns the values in reverse encounter order.
 </p>
 
@@ -1694,11 +1962,12 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   The control following the group filters the group's passes before the nested <code>k</code>
-  driver is entered. Controls inside the group are invalid. A control written after the closing
-  parenthesis is an ordinary following <code>iter*</code> control: <code>when</code> and
+  driver is entered. Controls inside the group are invalid. A control written after the nested <code>iter</code>'s closing
+  parenthesis is an ordinary following <code>iter*</code> control: in a position like this, <code>when</code> and
   <code>unless</code> skip the current pass and its remaining forms, <code>while</code> and <code>until</code>
   terminate that group and resume its enclosing traversal. A true <code>finish-if</code> test
-  ends the whole form with the collector's result, and a two-argument <code>finish-if</code> returns its expression's value immediately.
+  ends the whole form with the collector's result, and a two-argument <code>finish-if</code> 
+  returns its expression's value immediately.
 </p>
 
 <h4>Effects and flattened bindings</h4>
@@ -1722,7 +1991,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   <a href="#appendix-definitions">Appendix 1: Sample definitions</a> defines some of the library's own clauses with them.
 </p>
 
-<p class="entry" id="define-iter-driver-clause"><code>(<b>define-iter-driver-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-driver-clause"><code>(<b>define-iter-driver-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&thinsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -1840,7 +2109,7 @@ This way only the names supplied by the user need to be distinct, which is easie
   &rArr; (a a b b)</code></pre>
 
 
-<p class="entry" id="define-iter-control-clause"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-control-clause"><code>(<b>define-iter-control-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&thinsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -1871,7 +2140,7 @@ This way only the names supplied by the user need to be distinct, which is easie
       (collect x))
   &rArr; #f</code></pre>
 
-<p class="entry" id="define-iter-collector-clause"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&hairsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
+<p class="entry" id="define-iter-collector-clause"><code>(<b>define-iter-collector-clause</b> </code>⟨<i>name&hairsp;</i>⟩<code> (</code>⟨<i>literal&thinsp;</i>⟩<sup>*</sup><code>)</code><span class="category">syntax</span><br/>
 &nbsp;&nbsp;&nbsp;&nbsp;<code>(</code>⟨<i>clause pattern&hairsp;</i>⟩ ⟨<i>expansion&hairsp;</i>⟩<code>)</code><sup>+</sup><code>)</code></p>
 
 <p>
@@ -2118,7 +2387,8 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>
   The result expression can convert the state, so a collector that builds a sequence need not
-  keep the state in its final order on each pass. <code>collect-string</code> conses a character
+  keep the state in its final order on each pass. This simplified character-only definition of
+  <code>collect-string</code> conses a character
   onto a list on each pass and reverses the list in its result expression.
 </p>
 
