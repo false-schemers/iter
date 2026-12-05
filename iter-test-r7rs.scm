@@ -402,6 +402,25 @@
     (write 'beta port) (newline port)))
 (test '(alpha beta)
   (iter (for datum in-file test-input-file) (collect datum)))
+;; while and until end an in-file traversal as exhaustion does, so the port is
+;; closed: in iter, and at the outer and the nested level of iter*.
+(test '((alpha) #f)
+  (let ((port #f))
+    (let ((r (iter (for datum in-file test-input-file (lambda (p) (set! port p) (read p)))
+                   (until (eq? datum 'beta)) (collect datum))))
+      (list r (input-port-open? port)))))
+(test '((alpha) #f)
+  (let ((port #f))
+    (let ((r (iter* (for datum in-file test-input-file (lambda (p) (set! port p) (read p)))
+                    (until (eq? datum 'beta)) (collect datum))))
+      (list r (input-port-open? port)))))
+(test '(((x alpha) (y alpha)) (#f #f))
+  (let ((ports '()))
+    (let ((r (iter* (for a in-list '(x y))
+                    (for datum in-file test-input-file
+                         (lambda (p) (if (not (memq p ports)) (set! ports (cons p ports))) (read p)))
+                    (while (eq? datum 'alpha)) (collect (list a datum)))))
+      (list r (map input-port-open? ports)))))
 (delete-file test-input-file)
 
 (define (make-list-generator items)
@@ -1018,4 +1037,35 @@
 ;; A clause name is not a procedure either.
 (test #t (expansion-error? '(collect 1)))
 (test #t (expansion-error? '(iter* (for x in-list '(1)) x (collect x))))
+;; A collector that stops early stops every level of an iter* nest, and its
+;; expression is not evaluated again once the answer is known.
+(test #t (iter* (for i in-list '(1)) (for j in-list '(a b)) (collect-any? (eq? j 'a))))
+(test '(1 a) (iter* (for i in-list '(1 2)) (for j in-list '(a b)) (collect-first (list i j) 'none)))
+(test 1 (let ((n 0))
+          (iter* (for i in-list '(1 2)) (for j in-list '(1 2 3))
+                 (collect-any? (begin (set! n (+ n 1)) (= j 1))))
+          n))
+(test 2 (let ((n 0))
+          (iter* (for i in-list '(1 2)) (for j in-list '(#f b c))
+                 (collect-or (begin (set! n (+ n 1)) j)))
+          n))
+;; A pass ended by while, until or finish-if does not call a driver's stop
+;; procedure again: in-unfold calls it once per state reached.
+(test 3 (let ((n 0))
+          (iter (for x in-unfold (lambda (s) (set! n (+ n 1)) (> s 5)) (lambda (s) s)
+                     (lambda (s) (+ s 1)) 0)
+                (while (< x 2)) (collect x))
+          n))
+(test 3 (let ((n 0))
+          (iter* (for a in-list '(1))
+                 (for x in-unfold (lambda (s) (set! n (+ n 1)) (> s 5)) (lambda (s) s)
+                      (lambda (s) (+ s 1)) 0)
+                 (until (= x 2)) (collect x))
+          n))
+;; A control clause before the first driver of iter* is a syntax error.
+(test #t (expansion-error? '(iter* (while #t) (for x in-list '(1)) (collect x))))
+(test #t (expansion-error? '(iter* (until #f) (for x in-list '(1)) (collect x))))
+(test #t (expansion-error? '(iter* (finish-if #f) (for x in-list '(1)) (collect x))))
+(test #t (expansion-error? '(iter* (finish-if #f 1) (for x in-list '(1)) (collect x))))
+(test #t (expansion-error? '(iter* (let y 1) (while #t) (for x in-list '(1)) (collect x))))
 (test-end)

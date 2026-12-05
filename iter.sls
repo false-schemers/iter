@@ -93,6 +93,15 @@
 
 ;(define-syntax %or or)
 
+; %or over the end tests in reverse clause order: the hidden termination flags and
+; the collector's stop test come after the drivers in the clause list, and testing
+; them first keeps a terminated pass from calling the drivers' stop procedures again.
+; The order of the peer drivers' own tests is unspecified, so reversing it is allowed.
+(define-syntax %or-rev
+  (syntax-rules ()
+    ((_ () (r ...)) (%or r ...))
+    ((_ (x . xs) (r ...)) (%or-rev xs (x r ...)))))
+
 ; check that v1 and v2 are the same in free-id? sense
 ; FIXME: make separate cases if v2 is _ or ... in case someone uses them as var names
 (define-syntax %if-same-id
@@ -249,7 +258,7 @@
      (%scope-bindings ((<ovar> ...) ... (<lvar> ...) ... (<ivar> ...) ... (<evar> ...) ... <name>) (((<ovar> ...) <oexpr>) ...) () ; all <outer>s
        (define (tmp . <lvars>) ; all <lvar>s from all <init>s
          (capture-ids-references ((<evar> ...) ... (<ivar> ...) ... <name>) 
-           (if (%or <texpr> ...) ; all test expressions from all <test>s
+           (if (%or-rev (<texpr> ...) ()) ; all test expressions from all <test>s, last first
                (%indep (((<evar> ...) <eexpr>) ...) ; all <exit>s
                  <result>)
                (%indep (((<ivar> ...) <iexpr>) ...) ; all <inner>s
@@ -562,6 +571,8 @@
 ; Early return with a value of its own: the cond clause it adds is taken as is.
 (define-syntax breaking
   (syntax-rules (%as-ncc)
+    ((breaking %as-ncc (cexp rexp) next #f name () . rest)
+     (%syntax-error "a control clause must follow a driver clause"))
     ((breaking %as-ncc (cexp rexp) next phase . rest)
      (%control-phase phase %breaking-emit (cexp rexp) next . rest))
     ((_ . x) (%syntax-error "breaking: invalid use" '(_ . x)))))
@@ -583,6 +594,8 @@
 ; the test above the item bindings ends the traversal through the exit fields.
 (define-syntax terminating
   (syntax-rules (%as-ncc)
+    ((terminating %as-ncc (exp) next #f name () . rest)
+     (%syntax-error "a control clause must follow a driver clause"))
     ((terminating %as-ncc (exp) next phase . rest)
      (%control-phase phase %terminating-emit (exp) next . rest))
     ((_ . x) (%syntax-error "terminating: invalid use" '(_ . x)))))
@@ -1167,21 +1180,37 @@
     ((%iter* #f ((ov ...) oinit) ((vr ...) init) test (() (values)) (sname step)
              ((evar) einit) () (clause . clauses))
      (%iter*-gather ((clause . clauses))
-       (ov ... vr ... evar sname)
+       (ov ... vr ... evar sname) () ()
        (clause . clauses)
        (((ov ...) oinit) ((vr ...) init) test (sname step) ((evar) einit))))
     ((_ . args)
      (%syntax-error "the final clause of an iter* form must be a collector clause"))))
+
+; Marks the end of an iter group's members in the clause lists %iter*-gather walks.
+(define-syntax %iter*-group-end
+  (syntax-rules ()
+    ((_ . args) (%syntax-error "internal iteration marker used directly"))))
 
 ; Walk the driver clauses, collecting names. The clause lists still to visit lead, so
 ; that a clause which binds nothing passes the names, the original clauses and the
 ; collector's fields along as one tail. REM is a list of clause lists: a driver's
 ; continuation pushes its own remaining clauses onto it, and an iter group pushes its
 ; members, so no list is ever spliced. Controls bind nothing, except let.
+;
+; The same walk records which nesting levels need a termination flag. LV has one entry
+; per level, most recent first: a driver or an iter group outside any group opens a
+; level with #f, and a while or until sets the current level's entry to #t. DEPTH counts
+; the iter groups being walked, whose members do not open levels of their own.
+; (%iter*-gather REM NAMES LV DEPTH ORIG BUILD)
 (define-syntax %iter*-gather
-  (syntax-rules (while until finish-if when unless cond begin let iter)
-    ((_ () . rest) (%iter*-build . rest))
+  (syntax-rules (while until finish-if when unless cond begin let iter %iter*-group-end)
+    ((_ () names lv depth orig build) (%iter*-levels lv () names orig build))
     ((_ (() . ls) . rest) (%iter*-gather ls . rest))
+    ; A while or until before any driver is reported when the nest is built.
+    ((_ (((while . x) . cs) . ls) names (f . lv) . rest)
+     (%iter*-gather (cs . ls) names (#t . lv) . rest))
+    ((_ (((until . x) . cs) . ls) names (f . lv) . rest)
+     (%iter*-gather (cs . ls) names (#t . lv) . rest))
     ((_ (((while . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((until . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((finish-if . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
@@ -1193,8 +1222,14 @@
      (%iter*-gather (cs . ls) (n ... var var2 ...) . rest))
     ((_ (((let var init) . cs) . ls) (n ...) . rest)
      (%iter*-gather (cs . ls) (n ... var) . rest))
-    ; An iter group contributes its members as drivers, before the rest.
-    ((_ (((iter . ms) . cs) . ls) . rest) (%iter*-gather (ms cs . ls) . rest))
+    ; An iter group contributes its members as drivers, before the rest; it is one
+    ; level, unless it is itself a member of a group.
+    ((_ (((iter m ...) . cs) . ls) names lv () . rest)
+     (%iter*-gather ((m ... (%iter*-group-end)) cs . ls) names (#f . lv) (g) . rest))
+    ((_ (((iter m ...) . cs) . ls) names lv (d ...) . rest)
+     (%iter*-gather ((m ... (%iter*-group-end)) cs . ls) names lv (g d ...) . rest))
+    ((_ (((%iter*-group-end) . cs) . ls) names lv (g . d) . rest)
+     (%iter*-gather (cs . ls) names lv d . rest))
     ((_ (((cname arg ...) . cs) . ls) . rest)
      (cname %as-ncc (arg ...) %iter*-gather-next #f (cs . ls) . rest))
     ((_ ((clause . cs) . ls) . rest)
@@ -1204,34 +1239,91 @@
 ; to, which is looked at again, or the fields of a driver, whose names are taken.
 (define-syntax %iter*-gather-next
   (syntax-rules ()
-    ((_ clause (cs . ls) names orig build)
-     (%iter*-gather ((clause . cs) . ls) names orig build))
+    ((_ clause (cs . ls) names lv depth orig build)
+     (%iter*-gather ((clause . cs) . ls) names lv depth orig build))
     ((_ phase ((ov ...) oinit) ((vr ...) init) test ((iv ...) iinit) (sname step)
-        ((ev ...) einit) () rem (n ...) orig build)
-     (%iter*-gather rem (n ... ov ... vr ... iv ... ev ... sname) orig build))
+        ((ev ...) einit) () rem (n ...) lv () orig build)
+     (%iter*-gather rem (n ... ov ... vr ... iv ... ev ... sname) (#f . lv) () orig build))
+    ((_ phase ((ov ...) oinit) ((vr ...) init) test ((iv ...) iinit) (sname step)
+        ((ev ...) einit) () rem (n ...) lv depth orig build)
+     (%iter*-gather rem (n ... ov ... vr ... iv ... ev ... sname) lv depth orig build))
     ((_ . args)
      (%syntax-error "invalid clause in iter*"))))
 
+; Put the level entries in nesting order, outermost first, and build the nest.
+(define-syntax %iter*-levels
+  (syntax-rules ()
+    ((_ (f . lv) r . rest) (%iter*-levels lv (f . r) . rest))
+    ((_ () r names orig build) (%iter*-build names r orig build))))
+
+; A level that contains a while or until carries a hidden termination flag.  The
+; control sets the flag and re-enters the level's loop, whose end test then finishes
+; the level the way exhaustion does: the exit bindings of its drivers run (in-file
+; closes its port), and the level hands the collector state to its parent, or, at the
+; outermost level, returns the collector's result.  A level without such a control has
+; no flag. The flag clause comes before the clause that carries the collector state,
+; because (loop => ...) rebinds the last clause's step.
+(define-syntax %iter*-flag
+  (syntax-rules (%as-ncc)
+    ((_ %as-ncc (flag) next . rest)
+     (iterating %as-ncc (() (values) (flag) #f flag () (values) flag #f () (values))
+       next . rest))))
+
+; (%iter*-flag-for LVS LOOP K . ARGS) takes the current level's entry off LVS and
+; continues with (K (FLAG-CLAUSE ...) EXIT LOOP REST-OF-LVS . ARGS), where EXIT is what
+; a while or until of that level expands into.
+(define-syntax %iter*-flag-for
+  (syntax-rules ()
+    ((_ (#t . lvs) loop k . args)
+     (k ((%iter*-flag stop?)) (loop = (stop? #t)) loop lvs . args))
+    ((_ (#f . lvs) loop k . args)
+     (k () (%syntax-error "internal: while or until in a level without a termination flag")
+        loop lvs . args))
+    ((_ () loop k . args)
+     (%iter*-flag-for (#f) loop k . args))))
+
 ; Build the nest. The collector's initializers are checked against all names.
+; The collector's stop test is passed down as CTEST, so that every level stops
+; once the collector has its answer, not only the outermost one.
 (define-syntax %iter*-build
-  (syntax-rules (values)
-    ((_ (n ...) (clause . clauses)
+  (syntax-rules ()
+    ((_ names lvs clauses fields)
+     (%iter*-flag-for lvs loop %iter*-outer names clauses fields))))
+
+(define-syntax %iter*-outer
+  (syntax-rules ()
+    ((_ (fc ...) exit loop lvs (n ...) (clause . clauses)
         (((ov ...) oinit) ((vr ...) init) test (sname step) ((evar) einit)))
      (iterate loop
-       (clause (iterating (ov ...) (%scope-init (n ...) oinit)
+       (clause fc ...
+               (iterating (ov ...) (%scope-init (n ...) oinit)
                  (vr ...) (%scope-init (n ...) init)
                  test () (values) sname (values vr ...) (evar) einit))
        => evar
-       (%iter*-next clauses loop einit einit (vr ...) sname step)))))
+       (%iter*-next clauses loop exit einit (vr ...) sname step test lvs)))))
 
-; (%iter*-next CLAUSES LOOP EXIT FINISH VARS SNAME STEP): the clauses still to
+; A nested level: a driver's fields (as skeleton K and cond clauses C) or an iter group
+; (as the leading clause PRE), followed by the level's flag, if any, and by the clause
+; that carries the collector state and rebinds the parent's step when the level ends.
+(define-syntax %iter*-level
+  (syntax-rules ()
+    ((_ (fc ...) exit1 loop1 lvs (pre ...) k c clauses loop finish vars sname step ctest)
+     (%iterate #f
+       (pre ... fc ...
+        (iterating () (values) vars (values . vars)
+          ctest () (values) sname1 (values . vars) () (values)))
+       loop1 k c
+       (loop => (values . vars))
+       (let () (%iter*-next clauses loop1 exit1 finish vars sname1 step ctest lvs))))))
+
+; (%iter*-next CLAUSES LOOP EXIT FINISH VARS SNAME STEP CTEST LVS): the clauses still to
 ; nest lead, and each rule names only what its own expansion uses.
 (define-syntax %iter*-next
   (syntax-rules (values while until finish-if when unless cond => for begin let iter)
-    ((%iter*-next () loop exit finish vars sname step)
+    ((%iter*-next () loop exit finish vars sname step ctest lvs)
      (loop (sname step)))
-    ; A termination control exits the current driver. At the outermost level,
-    ; EXIT is the collector's result; in a nested driver it resumes the parent.
+    ; A termination control ends the current level: EXIT sets the level's flag and
+    ; re-enters its loop, which then finishes as on exhaustion.
     ((%iter*-next ((while exp) . clauses) loop exit . rest)
      (if (not exp) exit (%iter*-next clauses loop exit . rest)))
     ((%iter*-next ((until exp) . clauses) loop exit . rest)
@@ -1262,12 +1354,9 @@
     ((%iter*-next ((let . args) . clauses) . rest)
      (%syntax-error "invalid let clause in iter*"))
     ; An iter group is one driver at this level.
-    ((%iter*-next ((iter . ms) . clauses) loop exit finish vars sname step)
-     (iterate loop1 ((iter . ms) (iterating () (values) vars (values . vars)
-                                   #f () (values) sname1 (values . vars) () (values)))
-       ; explicitly rebind the parent's last step w/current vars
-       => (loop => (values . vars))
-       (%iter*-next clauses loop1 (loop => (values . vars)) finish vars sname1 step)))
+    ((%iter*-next ((iter . ms) . clauses) loop exit finish vars sname step ctest lvs)
+     (%iter*-flag-for lvs loop1 %iter*-level ((iter . ms)) () ()
+       clauses loop finish vars sname step ctest))
     ; Any other clause answers for itself: a clause defined with one of the
     ; define-iter-...-clause forms rewrites to another clause, which comes back
     ; here, and a driver primitive answers with its skeleton fields.
@@ -1281,16 +1370,11 @@
 ; new nesting level with the parent's step rebound inside it.
 (define-syntax %iter*-rewrite
   (syntax-rules ()
-    ((_ clause clauses loop exit finish vars sname step)
-     (%iter*-next (clause . clauses) loop exit finish vars sname step))
-    ((_ phase o l t i s e c clauses loop exit finish vars sname step)
-     (%iterate #f
-       ((iterating () (values) vars (values . vars)
-          #f () (values) sname1 (values . vars) () (values)))
-       loop1 ((o l t i s e)) c
-       (loop => (values . vars))
-       (let () (%iter*-next clauses loop1 (loop => (values . vars)) finish
-                 vars sname1 step))))))
+    ((_ clause clauses loop exit finish vars sname step ctest lvs)
+     (%iter*-next (clause . clauses) loop exit finish vars sname step ctest lvs))
+    ((_ phase o l t i s e c clauses loop exit finish vars sname step ctest lvs)
+     (%iter*-flag-for lvs loop1 %iter*-level () ((o l t i s e)) c
+       clauses loop finish vars sname step ctest))))
 
     ;; define-iter-control-clause: public name for define-named-control-clause, used for
     ;; control clauses (they bind nothing and do not collect).

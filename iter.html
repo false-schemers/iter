@@ -170,7 +170,7 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
   and specialized higher-order procedures.
   Specialized procedures describe some kinds of iteration very briefly and readably:
   <code>(map car l)</code> builds the list of first elements of the pairs in <code>l</code> list, in their
-  order of occurance. Each new revision of the standard adds more of them, but one cannot expect there
+  order of occurrence. Each new revision of the standard adds more of them, but one cannot expect there
   ever to be enough. Iteration is combinatorial by its very nature, and ready-made recipes can cover
   only the most popular combinations. <!-- Each procedure combines one traversal with one way of using the
   values it produces, so a loop with several concerns becomes several procedure calls: <var>k</var>
@@ -859,8 +859,8 @@ SRFI 999: Iteration with <code>iter</code> and <code>iter*</code></h1>
 
 <p>
   <code>while</code> and <code>until</code> end a traversal rather than discarding one value.
-  In <code>iter</code>, they stop the iteration as if the inputs were exausted. In <code>iter*</code>, 
-  they stop the innermost enclosing iteration as if it was exausted and resume its enclosing
+  In <code>iter</code>, they stop the iteration as if the inputs were exhausted. In <code>iter*</code>, 
+  they stop the innermost enclosing iteration as if it was exhausted and resume its enclosing
   iteration, retaining the collector state. The tests can inspect current item bindings;
   for example:
 </p>
@@ -1355,7 +1355,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   The clause descriptions below state which other expressions are access- or form-restricted.
 </p>
 
-<h4>Name conflicts</h4>
+<h4 id="name-conflicts">Name conflicts</h4>
 
 <p>
   Names bound together by the drivers of an <code>iter</code> form, or by the drivers of one <code>iter</code> clause, must be distinct. Elsewhere in <code>iter*</code>, a later driver or <code>let</code> clause may rebind a name; the new binding shadows the earlier one for the remaining clauses. 
@@ -1452,31 +1452,25 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
   ⟨<i>from&hairsp;</i>⟩. The optional ⟨<i>index&hairsp;</i>⟩ is the index visited at that pass.
 </p>
 
-<p class="entry" id="in-port"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for (</code>⟨<i>datum&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="in-port"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-port</b> </code>[⟨<i>port&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Applies the reader repeatedly to the port and yields each result until the predicate accepts
   it. The defaults are <code>(current-input-port)</code>, <code>read</code>, and
-  <code>eof-object?</code>. The first datum is read when the driver is initialized; in the
-  two-variable form, ⟨<i>state&hairsp;</i>⟩ is the port.
+  <code>eof-object?</code>. The first datum is read when the driver is initialized.
 </p>
 
-<p class="entry" id="in-file"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for (</code>⟨<i>datum&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="in-file"><code>(for </code>⟨<i>datum&hairsp;</i>⟩<code> (<b>in-file</b> </code>⟨<i>filename&hairsp;</i>⟩ [⟨<i>reader&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Opens the named file and reads values as in <code>in-port</code>. The defaults are
   <code>read</code> and <code>eof-object?</code>. The port is closed on ordinary exhaustion.
-  Whether the port is closed after an early return is unspecified. The optional
-  ⟨<i>state&hairsp;</i>⟩ is the port.
+  Whether the port is closed after an early return is unspecified.
 </p>
 
-<p class="entry" id="in-generator"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span><br/>
-                 <code>(for (</code>⟨<i>value&hairsp;</i>⟩<code> </code>⟨<i>state&hairsp;</i>⟩<code>) (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span></p>
+<p class="entry" id="in-generator"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-generator</b> </code>⟨<i>generator&hairsp;</i>⟩ [⟨<i>eof test&hairsp;</i>⟩]<code>))</code><span class="category">driver clause</span></p>
 <p>
   Calls the zero-argument generator procedure for successive values, stopping when the predicate
-  accepts the current value. The default predicate is <code>eof-object?</code> as prescribed by 
-  the generator protocol of SRFI 158 [<a href="#ref-10">10</a>]. The optional
-  ⟨<i>state&hairsp;</i>⟩ is the generator itself.
+  accepts the current value. The default predicate is <code>eof-object?</code> as prescribed by
+  the generator protocol of SRFI 158 [<a href="#ref-10">10</a>].
 </p>
 
 <p class="entry" id="in-progression"><code>(for </code>⟨<i>value&hairsp;</i>⟩<code> (<b>in-progression</b> </code>⟨<i>start&hairsp;</i>⟩<code> </code>⟨<i>successor&hairsp;</i>⟩<code> </code>⟨<i>by&hairsp;</i>⟩<code>))</code><span class="category">driver clause</span><br/>
@@ -1620,7 +1614,7 @@ epilogue actions such as closing the file opened by an <code>in-file</code> enum
 <p>
   Evaluates its expressions in order, for effect, each time control reaches its position in the
   clause sequence, and then continues with the remaining clauses. It never skips the current
-  candidate, and its expressions' values are ingnored. It is legal in intermediate positions in both <code>iter</code> and
+  candidate, and its expressions' values are ignored. It is legal in intermediate positions in both <code>iter</code> and
   <code>iter*</code>, subject to the same placement restrictions as the other controls: it must
   follow at least one driver. With no expressions, it is a no-op.
 </p>
@@ -2819,6 +2813,30 @@ This way only the names supplied by the user need to be distinct, which is easie
   <code>iter.scm</code>, includes the library so that Guile's default module loader finds it.
   The library has been tested on Chibi, Gauche, skint, and Guile in R7RS mode and in its default
   mode.
+</p>
+
+<!-- p>
+  The expansion-time checks of access- and form-restricted arguments (see
+  <a href="#scope">Scope and effects</a>) and of distinct names (see
+  <a href="#name-conflicts">Name conflicts</a>) depend on how the host expander treats
+  <code>let-syntax</code> and duplicate bindings. On Gauche some of these checks are not
+  performed: a restricted reference to an iteration variable or a repeated driver name may be
+  accepted instead of being reported as a syntax error. This is a limitation of the sample
+  implementation on that system.
+</p -->
+
+<p>
+  The portable R7RS implementation enforces access restrictions (see
+  <a href="#scope">Scope and effects</a>) by binding the inaccessible identifiers as macro
+  keywords with <code>let-syntax</code> around the restricted expression. It therefore relies on
+  the system's ability to report the improper use of a macro-bound identifier outside the head
+  position of a macro use form. Systems that do not have such support (for example, Gauche
+  0.9.6) cannot report improper uses of access-restricted identifiers with this implementation;
+  they need system-specific implementations employing locally supported workarounds.
+  Similarly, the requirement that names be distinct (see
+  <a href="#name-conflicts">Name conflicts</a>) is enforced by the system's own rejection of
+  duplicate bindings in the forms the iteration expands into, and is not reported on systems
+  that accept such bindings.
 </p>
 
 <p>
