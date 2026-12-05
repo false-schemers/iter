@@ -1078,4 +1078,12 @@
 (test #t (expansion-error? '(iter* (finish-if #f) (for x in-list '(1)) (collect x))))
 (test #t (expansion-error? '(iter* (finish-if #f 1) (for x in-list '(1)) (collect x))))
 (test #t (expansion-error? '(iter* (let y 1) (while #t) (for x in-list '(1)) (collect x))))
+;; Malformed when, unless and let clauses, and clauses that are not lists, are
+;; syntax errors.
+(test #t (expansion-error? '(iter (for x in-list '(1)) (when #t 1) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (unless) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (let y) (collect x))))
+(test #t (expansion-error? '(iter* (for x in-list '(1)) (let y 1 2) (collect x))))
+(test #t (expansion-error? '(iter (for x in-list '(1)) #t (collect x))))
+(test #t (expansion-error? '(iter x (collect x))))
 (test-end)

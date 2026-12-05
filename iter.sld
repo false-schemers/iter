@@ -295,6 +295,8 @@
      (skipping %as-ncc ((not exp)) %iterate-next phase name k c clauses . res-body))
     ((%iterate phase ((unless exp) . clauses) name k c . res-body)
      (skipping %as-ncc (exp) %iterate-next phase name k c clauses . res-body))
+    ((%iterate phase ((when . a) . clauses) . rest) (%syntax-error "when takes one test expression" (when . a)))
+    ((%iterate phase ((unless . a) . clauses) . rest) (%syntax-error "unless takes one test expression" (unless . a)))
     ((%iterate phase ((cond . cargs) . clauses) . rest)
      (%syntax-error "cond is not an iter clause; use (finish-if test) or (finish-if test expr)"))
     ((%iterate phase ((else . args) . clauses) . rest)
@@ -408,7 +410,9 @@
     ((iter 1 (clause ...) => . rest)
      (%syntax-error "iter has no => form; end with a collector or a trailing begin"))
     ((iter 1 (clause ...) (cname . cargs) . more)
-     (iter 1 (clause ... (cname . cargs)) . more))))
+     (iter 1 (clause ... (cname . cargs)) . more))
+    ((iter 1 cs x . more) (%syntax-error "not an iter clause" x))
+    ((iter x . more) (%syntax-error "not an iter clause" x))))
 
 ; let's start with the 'iterating' clause that gives access to complete loop functionality, with
 ; some reasonable sugar to make its direct use possible. In particular, allow single vars in 
@@ -648,16 +652,16 @@
        (syntax-rules (%as-ncc l ...)
          ((_ %as-ncc args next . rest) (%unfake-cn cn %as-ncc tpls next . rest))
          ...
-         ((_ %as-ncc . more)
-          (%syntax-error "invalid use of iteration clause" cname))
+         ((_ %as-ncc bad . more)
+          (%syntax-error "invalid use of iteration clause" (cname . bad)))
          ((_ . more) (sname . more)))))
     ((_ cname (l ...) ((* . args) (cn . tpls)) ...)
      (define-syntax cname
        (syntax-rules (%as-ncc l ...)
          ((_ %as-ncc args next . rest) (%unfake-cn cn %as-ncc tpls next . rest))
          ...
-         ((_ %as-ncc . more)
-          (%syntax-error "invalid use of iteration clause" cname))
+         ((_ %as-ncc bad . more)
+          (%syntax-error "invalid use of iteration clause" (cname . bad)))
          ((_ . more)
           (%syntax-error "iteration clause used outside an iteration form" cname)))))))
 
@@ -1208,14 +1212,17 @@
     ((_ (((while . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((until . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((finish-if . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
-    ((_ (((when . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
-    ((_ (((unless . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((when x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((unless x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
+    ((_ (((when . x) . cs) . ls) . rest) (%syntax-error "when takes one test expression" (when . x)))
+    ((_ (((unless . x) . cs) . ls) . rest) (%syntax-error "unless takes one test expression" (unless . x)))
     ((_ (((cond . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((begin . x) . cs) . ls) . rest) (%iter*-gather (cs . ls) . rest))
     ((_ (((let (var init) (var2 init2) ...) . cs) . ls) (n ...) . rest)
      (%iter*-gather (cs . ls) (n ... var var2 ...) . rest))
     ((_ (((let var init) . cs) . ls) (n ...) . rest)
      (%iter*-gather (cs . ls) (n ... var) . rest))
+    ((_ (((let . x) . cs) . ls) . rest) (%syntax-error "invalid let clause in iter*" (let . x)))
     ; An iter group contributes its members as drivers, before the rest; it is one
     ; level, unless it is itself a member of a group.
     ((_ (((iter m ...) . cs) . ls) names lv () . rest)
