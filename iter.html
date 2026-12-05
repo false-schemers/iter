@@ -2516,6 +2516,36 @@ This way only the names supplied by the user need to be distinct, which is easie
 
 <p>When <code>x</code> is a symbol, the loop returns it instead of collecting it or advancing to later elements.</p>
 
+<h4 id="local-termination-with-while">Local termination with <code>while</code></h4>
+
+<pre><code>(iter* (for a (in-list '(x y)))
+       (for i (up-from 0 4))
+       (while (&lt; i 2))
+       (collect (list a i)))</code></pre>
+
+<p>expands into a form equivalent to:</p>
+
+<pre><code>(let outer ((as '(x y)) (result '()))
+  (if (not (pair? as))
+      (reverse result)
+      (let ((a (car as)))
+        (let inner ((i 0) (stop? #f) (result result))
+          (if (or stop? (&gt;= i 4))
+              (outer (cdr as) result)
+              (if (&lt; i 2)
+                  (inner (+ i 1) #f (cons (list a i) result))
+                  (inner i #t result)))))))</code></pre>
+
+<p>
+  The <code>while</code> clause adds a flag to the loop of its own nesting level, and only to
+  that loop. When its test fails, that loop is entered again with the flag set and with its
+  drivers not advanced, so the level ends through its ordinary end test: the exit actions of its
+  drivers, such as closing the port of an <code>in-file</code> enumerator, are performed, and
+  the collector state is passed to the enclosing loop. The form returns
+  <code>((x 0) (x 1) (y 0) (y 1))</code>. In <code>iter</code>, which has one level, the same
+  mechanism ends the whole form.
+</p>
+
 <h4 id="iter-clause-with-a-nested-driver">Iter clause with a nested driver</h4>
 
 <pre><code>(iter* (iter (for i (up-from 0 4))

@@ -219,12 +219,21 @@
     ((_ ids (%travels e)) (%capture-each ids (%travels e)))
     ((_ ids e) e)))
 
-; Like %indep, but each binding's expression is first passed through %scope-init.
+; Like %indep, but an initializer marked by %travels is checked against IDS, as
+; %scope-init does. An initializer already wrapped in (%scope-init IDS2 x), as iter*
+; wraps its collector's, is checked against IDS2 instead. Every other initializer is
+; passed on as it is, so that %indep still sees, and drops, an empty (values) binding.
 (define-syntax %scope-bindings
-  (syntax-rules ()
+  (syntax-rules (%travels %scope-init)
     ((_ ids () (b ...) . forms) (%indep (b ...) . forms))
+    ((_ ids (((v ...) (%scope-init ids2 (%travels e))) . more) (b ...) . forms)
+     (%scope-bindings ids more (b ... ((v ...) (%capture-each ids2 (%travels e)))) . forms))
+    ((_ ids (((v ...) (%scope-init ids2 x)) . more) bs . forms)
+     (%scope-bindings ids (((v ...) x) . more) bs . forms))
+    ((_ ids (((v ...) (%travels e)) . more) (b ...) . forms)
+     (%scope-bindings ids more (b ... ((v ...) (%capture-each ids (%travels e)))) . forms))
     ((_ ids (((v ...) x) . more) (b ...) . forms)
-     (%scope-bindings ids more (b ... ((v ...) (%scope-init ids x))) . forms))))
+     (%scope-bindings ids more (b ... ((v ...) x)) . forms))))
 
 (define-syntax iter-skeleton
   (syntax-rules ()
